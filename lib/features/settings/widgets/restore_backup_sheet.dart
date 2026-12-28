@@ -68,6 +68,16 @@ class _RestoreBackupSheetState extends ConsumerState<RestoreBackupSheet> {
         const jsonGroup = XTypeGroup(label: 'JSON', extensions: ['json']);
         final file = await openFile(acceptedTypeGroups: [jsonGroup]);
         if (file == null) return;
+        final length = await file.length();
+        if (length > maxBackupJsonBytes) {
+          if (!mounted) return;
+          setState(() {
+            _parsedBackup = null;
+            _statusError =
+                'O arquivo excede o limite de 50 MB suportado para backup.';
+          });
+          return;
+        }
         final bytes = await file.readAsBytes();
         content = utf8.decode(bytes);
       }
@@ -426,9 +436,7 @@ class _RestoreBackupSheetState extends ConsumerState<RestoreBackupSheet> {
                       onPressed: busy ? null : _confirmRestore,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: err,
-                        foregroundColor: isDark
-                            ? const Color(0xFF410002)
-                            : Colors.white,
+                        foregroundColor: Theme.of(context).colorScheme.onError,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                       child: _restoring

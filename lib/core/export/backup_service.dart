@@ -29,6 +29,7 @@ const String gemaAppVersion = '1.0.0+1';
 
 const String gemaBackupFormat = 'gema.backup';
 const int gemaBackupVersion = 1;
+const int maxBackupJsonBytes = 50 * 1024 * 1024;
 
 /// Exact Isar collection names covered by backup and restore.
 ///
@@ -180,6 +181,14 @@ void _invalidateAll(void Function(ProviderOrFamily provider) invalidate) {
 ///
 /// Accumulates descriptive Portuguese errors when invalid.
 BackupParseResult parseAndValidateBackup(String rawJson) {
+  if (utf8.encode(rawJson).length > maxBackupJsonBytes) {
+    return const BackupParseResult(
+      errors: [
+        'O arquivo de backup excede o limite de 50 MB suportado pelo app.',
+      ],
+    );
+  }
+
   final Object? decoded;
   try {
     decoded = jsonDecode(rawJson);
@@ -199,7 +208,8 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
 
   // 1. Format
   final format = decoded['format'];
-  if (format != gemaBackupFormat) {
+  final validFormat = format == gemaBackupFormat;
+  if (!validFormat) {
     errors.add(
       'format: formato inválido (esperado "$gemaBackupFormat", recebido "$format").',
     );
@@ -210,11 +220,12 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
   if (version is! int) {
     errors.add('backup_version: deve ser um número inteiro.');
   } else if (version > gemaBackupVersion) {
-    return BackupParseResult(
-      errors: [
-        'Este backup usa a versão $version, mas esta versão do app suporta até a versão $gemaBackupVersion. Atualize o app para restaurar este arquivo.',
-      ],
-    );
+    final msg =
+        'Este backup usa a versão $version, mas esta versão do app suporta até a versão $gemaBackupVersion. Atualize o app para restaurar este arquivo.';
+    if (validFormat) {
+      return BackupParseResult(errors: [msg]);
+    }
+    errors.add('backup_version: $msg');
   } else if (version < 1) {
     errors.add('backup_version: deve ser maior ou igual a 1.');
   }
