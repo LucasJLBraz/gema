@@ -15,7 +15,9 @@ import '../../features/meals/providers/meal_provider.dart';
 import '../../features/meals/providers/recurring_meal_suggestions_provider.dart';
 import '../../features/meals/services/queue_processor.dart';
 import '../../features/plan/models/meal_plan.dart';
+import '../../features/plan/models/shopping_list.dart';
 import '../../features/plan/providers/plan_provider.dart';
+import '../../features/plan/providers/shopping_list_provider.dart';
 import '../../features/products/models/product.dart';
 import '../../features/summary/models/daily_summary.dart';
 import '../../features/water/models/water_log.dart';
@@ -45,7 +47,12 @@ const Set<String> supportedBackupCollectionNames = {
   'Product',
   'WaterLog',
   'MealPlan',
+  'ShoppingList',
 };
+
+/// Collections added after backup_version 1 initial release; absent keys in
+/// older v1 backups are treated as empty lists for backwards compatibility.
+const Set<String> _optionalLegacyV1Collections = {'ShoppingList'};
 
 const String _mealComponentsLinkKey = 'meal_components_to_meal';
 
@@ -86,6 +93,7 @@ class ParsedBackup {
     required this.products,
     required this.waterLogs,
     required this.mealPlans,
+    this.shoppingLists = const [],
     required this.mealComponentLinks,
   });
 
@@ -101,6 +109,7 @@ class ParsedBackup {
   final List<Product> products;
   final List<WaterLog> waterLogs;
   final List<MealPlan> mealPlans;
+  final List<ShoppingList> shoppingLists;
   final List<MealComponentLink> mealComponentLinks;
 
   BackupPreview get preview => BackupPreview(
@@ -175,6 +184,8 @@ void _invalidateAll(void Function(ProviderOrFamily provider) invalidate) {
   invalidate(todayPlanSlotsProvider);
   invalidate(homeHighlightSlotProvider);
   invalidate(planNotifierProvider);
+  invalidate(latestShoppingListProvider);
+  invalidate(shoppingListNotifierProvider);
 }
 
 /// Parses and validates a complete backup JSON string before touching Isar.
@@ -243,7 +254,9 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
 
   for (final name in supportedBackupCollectionNames) {
     if (!collectionsRaw.containsKey(name)) {
-      errors.add('collections.$name: coleção obrigatória ausente.');
+      if (!_optionalLegacyV1Collections.contains(name)) {
+        errors.add('collections.$name: coleção obrigatória ausente.');
+      }
     } else if (collectionsRaw[name] is! List) {
       errors.add('collections.$name: deve ser uma lista.');
     }
@@ -473,6 +486,28 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
     );
   }
 
+  final shoppingLists = <ShoppingList>[];
+  final shoppingListIds = <int>{};
+  final rawShoppingLists = collectionsRaw['ShoppingList'];
+  if (rawShoppingLists is List) {
+    for (var i = 0; i < rawShoppingLists.length; i++) {
+      final path = 'collections.ShoppingList[$i]';
+      final item = rawShoppingLists[i];
+      if (item is! Map<String, dynamic>) {
+        errors.add('$path: deve ser um objeto.');
+        continue;
+      }
+      final list = _parseShoppingList(item, path, errors);
+      if (list != null) {
+        if (!shoppingListIds.add(list.id)) {
+          errors.add('$path.id: id duplicado (${list.id}).');
+        } else {
+          shoppingLists.add(list);
+        }
+      }
+    }
+  }
+
   // 5. Links
   final componentLinks = <MealComponentLink>[];
   final linkedComponentIds = <int>{};
@@ -543,6 +578,7 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
       products: products,
       waterLogs: waterLogs,
       mealPlans: mealPlans,
+      shoppingLists: shoppingLists,
       mealComponentLinks: componentLinks,
     ),
   );
@@ -594,6 +630,9 @@ Future<RestoreResult> restoreBackup(
   final componentsToWrite = backup.mealComponents
       .map(_cloneMealComponent)
       .toList();
+  final shoppingListsToWrite = backup.shoppingLists
+      .map(_cloneShoppingList)
+      .toList();
 
   final mealById = <int, Meal>{for (final m in mealsToWrite) m.id: m};
   final compById = <int, MealComponent>{
@@ -631,6 +670,9 @@ Future<RestoreResult> restoreBackup(
       }
       if (backup.mealPlans.isNotEmpty) {
         await db.mealPlans.putAll(backup.mealPlans);
+      }
+      if (shoppingListsToWrite.isNotEmpty) {
+        await db.shoppingLists.putAll(shoppingListsToWrite);
       }
 
       for (final link in backup.mealComponentLinks) {
@@ -708,6 +750,8 @@ class BackupService {
       ..sort((a, b) => a.id.compareTo(b.id));
     final mealPlans = (await db.mealPlans.where().findAll())
       ..sort((a, b) => a.id.compareTo(b.id));
+    final shoppingLists = (await db.shoppingLists.where().findAll())
+      ..sort((a, b) => a.id.compareTo(b.id));
 
     final componentLinks = <Map<String, int>>[];
     for (final comp in components) {
@@ -733,6 +777,7 @@ class BackupService {
         'Product': products.map(_productToMap).toList(),
         'WaterLog': waterLogs.map(_waterLogToMap).toList(),
         'MealPlan': mealPlans.map(_mealPlanToMap).toList(),
+        'ShoppingList': shoppingLists.map(_shoppingListToMap).toList(),
       },
       'links': {_mealComponentsLinkKey: componentLinks},
     };
@@ -897,6 +942,27 @@ Map<String, dynamic> _mealPlanToMap(MealPlan p) => {
   'sourceJson': p.sourceJson,
   'importedAt': p.importedAt.toIso8601String(),
   'isActive': p.isActive,
+};
+
+Map<String, dynamic> _shoppingListToMap(ShoppingList s) => {
+  'id': s.id,
+  'createdAt': s.createdAt.toIso8601String(),
+  'startsOn': s.startsOn.toIso8601String(),
+  'days': s.days,
+  'planRef': s.planRef,
+  'configJson': s.configJson,
+  'items': s.items.map(_shoppingItemToMap).toList(),
+};
+
+Map<String, dynamic> _shoppingItemToMap(ShoppingItem item) => {
+  'foodId': item.foodId,
+  'name': item.name,
+  'aisle': item.aisle,
+  'grams': item.grams,
+  'quantity': item.quantity,
+  'unit': item.unit,
+  'adLibitum': item.adLibitum,
+  'checked': item.checked,
 };
 
 // ── Explicit per-collection parsers & validators ─────────────────────────────
@@ -1255,6 +1321,84 @@ MealPlan? _parseMealPlan(
     ..isActive = isActive!;
 }
 
+ShoppingList? _parseShoppingList(
+  Map<String, dynamic> m,
+  String path,
+  List<String> errors,
+) {
+  final startErrors = errors.length;
+  final id = _readRequiredId(m, path, errors);
+  final createdAt = _readRequiredDate(m, 'createdAt', path, errors);
+  final startsOn = _readRequiredDate(m, 'startsOn', path, errors);
+  final days = _readRequiredInt(m, 'days', path, errors);
+  final planRef = _readRequiredString(m, 'planRef', path, errors);
+  final configJson = _readRequiredString(
+    m,
+    'configJson',
+    path,
+    errors,
+    allowEmpty: true,
+  );
+
+  final items = <ShoppingItem>[];
+  final rawItems = m['items'];
+  if (rawItems is! List) {
+    errors.add('${_fieldPath(path, 'items')}: deve ser uma lista.');
+  } else {
+    for (var i = 0; i < rawItems.length; i++) {
+      final itemPath = '${_fieldPath(path, 'items')}[$i]';
+      final rawItem = rawItems[i];
+      if (rawItem is! Map<String, dynamic>) {
+        errors.add('$itemPath: deve ser um objeto.');
+        continue;
+      }
+      final parsedItem = _parseShoppingItem(rawItem, itemPath, errors);
+      if (parsedItem != null) {
+        items.add(parsedItem);
+      }
+    }
+  }
+
+  if (errors.length > startErrors) return null;
+
+  return ShoppingList()
+    ..id = id!
+    ..createdAt = createdAt!
+    ..startsOn = startsOn!
+    ..days = days!
+    ..planRef = planRef!
+    ..configJson = configJson!
+    ..items = items;
+}
+
+ShoppingItem? _parseShoppingItem(
+  Map<String, dynamic> m,
+  String path,
+  List<String> errors,
+) {
+  final startErrors = errors.length;
+  final foodId = _readOptionalString(m, 'foodId', path, errors);
+  final name = _readRequiredString(m, 'name', path, errors, allowEmpty: true);
+  final aisle = _readRequiredString(m, 'aisle', path, errors);
+  final grams = _readOptionalDouble(m, 'grams', path, errors);
+  final quantity = _readOptionalDouble(m, 'quantity', path, errors);
+  final unit = _readOptionalString(m, 'unit', path, errors);
+  final adLibitum = _readRequiredBool(m, 'adLibitum', path, errors);
+  final checked = _readRequiredBool(m, 'checked', path, errors);
+
+  if (errors.length > startErrors) return null;
+
+  return ShoppingItem()
+    ..foodId = foodId
+    ..name = name!
+    ..aisle = aisle!
+    ..grams = grams
+    ..quantity = quantity
+    ..unit = unit
+    ..adLibitum = adLibitum!
+    ..checked = checked!;
+}
+
 // ── Field reader helpers ─────────────────────────────────────────────────────
 
 String _fieldPath(String parent, String key) =>
@@ -1489,3 +1633,23 @@ MealComponent _cloneMealComponent(MealComponent c) => MealComponent()
   ..grupoAlimentar = c.grupoAlimentar
   ..metodoPreparo = c.metodoPreparo
   ..estimatedMassG = c.estimatedMassG;
+
+ShoppingList _cloneShoppingList(ShoppingList s) => ShoppingList()
+  ..id = s.id
+  ..createdAt = s.createdAt
+  ..startsOn = s.startsOn
+  ..days = s.days
+  ..planRef = s.planRef
+  ..configJson = s.configJson
+  ..items = [
+    for (final item in s.items)
+      ShoppingItem()
+        ..foodId = item.foodId
+        ..name = item.name
+        ..aisle = item.aisle
+        ..grams = item.grams
+        ..quantity = item.quantity
+        ..unit = item.unit
+        ..adLibitum = item.adLibitum
+        ..checked = item.checked,
+  ];
