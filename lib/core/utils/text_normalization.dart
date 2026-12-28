@@ -1,3 +1,19 @@
+import 'dart:convert';
+
+/// Undoes UTF-8 text that was read one byte per character ("CafÃ©" back to
+/// "Café"), or returns `null` when [text] is not damaged. Correct Portuguese is
+/// never touched: a lone accented character is not a valid UTF-8 sequence.
+String? repairMisdecodedUtf8(String text) {
+  try {
+    final repaired = utf8.decode(latin1.encode(text));
+    return repaired == text ? null : repaired;
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+}
+
 String normalizeText(String input) {
   return input
       .toLowerCase()

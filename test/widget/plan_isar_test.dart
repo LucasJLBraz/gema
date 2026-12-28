@@ -33,6 +33,47 @@ void main() {
     await closeTestIsar(tempDir);
   });
 
+  test('plan stored with broken accents is repaired on open', () async {
+    final raw = _loadFixtureRaw();
+    // What v1.2.0 stored: UTF-8 bytes read one per character.
+    final broken = String.fromCharCodes(utf8.encode(raw));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(planNotifierProvider.notifier);
+    final imported = await notifier.importPlan(broken);
+    expect(imported.doc.slots.first.label, 'CafÃ© da manhÃ£');
+    final mealId = await container
+        .read(mealQueueNotifierProvider.notifier)
+        .logPlanMeal(
+          plan: imported.doc,
+          slotId: 'cafe',
+          variantId: 'padrao',
+          selection: const {
+            'carbo': ['pao'],
+            'proteina': ['ovos'],
+          },
+          eatenAt: DateTime(2026, 12, 28, 8),
+        );
+
+    await db.repairMisdecodedPlans(db.isar);
+
+    final plan = (await db.isar.mealPlans.where().findFirst())!;
+    expect(plan.sourceJson, raw);
+    final meal = (await db.isar.meals.get(mealId))!;
+    expect(meal.userNote, 'Pão francês + Ovos');
+    expect(meal.aiEmoji, '☕');
+    await meal.components.load();
+    expect(
+      meal.components.map((c) => c.normalizedTag),
+      containsAll(['pao frances', 'ovo']),
+    );
+    // Importing the same file again is accepted.
+    expect(
+      (await notifier.importPlan(raw)).outcome,
+      PlanImportOutcome.reactivatedSame,
+    );
+  });
+
   test(
     'import, re-import same content, reject modified same revision, switch revision',
     () async {
