@@ -18,7 +18,9 @@ import 'package:gema/features/goals/providers/goal_provider.dart';
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/services/queue_processor.dart';
 import 'package:gema/features/plan/models/meal_plan.dart';
+import 'package:gema/features/plan/models/shopping_list.dart';
 import 'package:gema/features/plan/providers/plan_provider.dart';
+import 'package:gema/features/plan/providers/shopping_list_provider.dart';
 import 'package:gema/features/products/models/product.dart';
 import 'package:gema/features/summary/models/daily_summary.dart';
 import 'package:gema/features/water/models/water_log.dart';
@@ -168,6 +170,37 @@ Future<void> _seedAllNineCollections(Isar isar) async {
     ..ml = 500
     ..loggedAt = DateTime(2026, 12, 28, 10, 0);
 
+  final shoppingList = ShoppingList()
+    ..id = 901
+    ..createdAt = DateTime(2026, 12, 28, 18, 0)
+    ..startsOn = DateTime(2026, 12, 29)
+    ..days = 7
+    ..planRef = 'exemplo@2'
+    ..configJson = '{"days":7}'
+    ..items = [
+      ShoppingItem()
+        ..foodId = 'frango'
+        ..name = 'Frango'
+        ..aisle = 'acougue'
+        ..grams = 1300
+        ..adLibitum = false
+        ..checked = true,
+      ShoppingItem()
+        ..foodId = 'salada'
+        ..name = 'Folhas'
+        ..aisle = 'hortifruti'
+        ..adLibitum = true
+        ..checked = false,
+      ShoppingItem()
+        ..foodId = null
+        ..name = 'Azeite'
+        ..aisle = 'mercearia'
+        ..quantity = 1
+        ..unit = 'garrafa'
+        ..adLibitum = false
+        ..checked = false,
+    ];
+
   await isar.writeTxn(() async {
     await isar.mealPlans.putAll([mealPlan1, mealPlan2]);
     await isar.meals.put(meal1);
@@ -182,6 +215,7 @@ Future<void> _seedAllNineCollections(Isar isar) async {
     await isar.xpEvents.put(xp);
     await isar.products.put(product);
     await isar.waterLogs.put(water);
+    await isar.shoppingLists.put(shoppingList);
   });
 }
 
@@ -411,6 +445,40 @@ void main() {
       expect(plans[1].id, 102);
       expect(plans[1].revision, 2);
       expect(plans[1].isActive, isTrue);
+
+      final restoredList = (await db.isar.shoppingLists.get(901))!;
+      expect(restoredList.createdAt, DateTime(2026, 12, 28, 18, 0));
+      expect(restoredList.startsOn, DateTime(2026, 12, 29));
+      expect(restoredList.days, 7);
+      expect(restoredList.planRef, 'exemplo@2');
+      expect(restoredList.configJson, '{"days":7}');
+      expect(restoredList.items, hasLength(3));
+      expect(restoredList.items[0].foodId, 'frango');
+      expect(restoredList.items[0].grams, 1300);
+      expect(restoredList.items[0].checked, isTrue);
+      expect(restoredList.items[1].adLibitum, isTrue);
+      expect(restoredList.items[2].foodId, isNull);
+      expect(restoredList.items[2].name, 'Azeite');
+      expect(restoredList.items[2].quantity, 1);
+      expect(restoredList.items[2].unit, 'garrafa');
+    },
+  );
+
+  test(
+    'restores legacy v1 backup JSON without ShoppingList key cleanly',
+    () async {
+      await _seedAllNineCollections(db.isar);
+      final rawJson = await BackupService().buildBackupJson();
+      final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+      (decoded['collections'] as Map<String, dynamic>).remove('ShoppingList');
+
+      final parsed = parseAndValidateBackup(jsonEncode(decoded));
+      expect(parsed.isValid, isTrue);
+      expect(parsed.backup!.shoppingLists, isEmpty);
+
+      await restoreBackup(parsed.backup!, fileExists: (_) => true);
+      expect(await db.isar.shoppingLists.count(), 0);
+      expect(await db.isar.meals.count(), 1);
     },
   );
 
@@ -729,6 +797,10 @@ void main() {
       expect(await container.read(totalXpProvider.future), 20);
       expect(await container.read(todayWaterMlProvider.future), 500);
       expect((await container.read(activePlanRecordProvider.future))?.id, 102);
+      expect(
+        (await container.read(latestShoppingListProvider.future))?.id,
+        901,
+      );
     },
   );
 }

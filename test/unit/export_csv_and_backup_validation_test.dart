@@ -210,5 +210,44 @@ void main() {
       expect(joined, contains('collections.WaterLog'));
       expect(joined, contains('mais de um plano marcado como ativo'));
     });
+
+    test('accepts legacy v1 backup missing ShoppingList key as empty list', () {
+      final map = _emptyValidBackupMap();
+      (map['collections'] as Map<String, dynamic>).remove('ShoppingList');
+
+      final result = parseAndValidateBackup(jsonEncode(map));
+      expect(result.isValid, isTrue);
+      expect(result.backup!.shoppingLists, isEmpty);
+    });
+
+    test('validates ShoppingList embedded items fields', () {
+      final map = _emptyValidBackupMap();
+      (map['collections'] as Map<String, dynamic>)['ShoppingList'] = [
+        {
+          'id': 1,
+          'createdAt': '2026-12-28T18:00:00.000',
+          'startsOn': '2026-12-29T00:00:00.000',
+          'days': 7,
+          'planRef': 'exemplo@1',
+          'configJson': '{}',
+          'items': [
+            {
+              'foodId': 'pao',
+              'name': 'Pão francês',
+              'aisle': 'padaria',
+              'grams': 350,
+              'quantity': 7,
+              'unit': 'unidade',
+              'adLibitum': 'invalido',
+              'checked': false,
+            },
+          ],
+        },
+      ];
+
+      final result = parseAndValidateBackup(jsonEncode(map));
+      expect(result.isValid, isFalse);
+      expect(result.errors.join('\n'), contains('adLibitum'));
+    });
   });
 }
