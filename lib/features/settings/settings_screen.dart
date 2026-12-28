@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/algorithms/tdee_algorithms.dart';
+import '../../core/export/backup_service.dart';
+import '../../core/export/data_export_service.dart';
 import '../../core/gemini/api_key_storage.dart' as gemini;
 import '../../core/theme/app_theme.dart';
 import '../goals/models/goal.dart';
@@ -10,9 +12,22 @@ import '../goals/providers/goal_provider.dart';
 import '../plan/providers/plan_provider.dart';
 import '../plan/widgets/import_plan_sheet.dart';
 import '../weight/providers/weight_provider.dart';
+import 'widgets/data_settings_section.dart';
+import 'widgets/restore_backup_sheet.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({
+    super.key,
+    this.dataExportService,
+    this.backupService,
+    this.pickBackupFile,
+    this.apiKeyLoader,
+  });
+
+  final DataExportService? dataExportService;
+  final BackupService? backupService;
+  final BackupFilePicker? pickBackupFile;
+  final Future<String?> Function()? apiKeyLoader;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -56,7 +71,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _loadCurrent() async {
     final goal = await ref.read(activeGoalProvider.future);
-    final apiKey = await gemini.loadApiKey();
+    final apiKey = await (widget.apiKeyLoader ?? gemini.loadApiKey)();
     if (!mounted) return;
 
     if (goal != null) {
@@ -480,6 +495,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               surfaceVar: surfaceVar,
               textSub: textSub,
               primary: primary,
+            ),
+            const SizedBox(height: 24),
+
+            _Section(label: 'DADOS', textSub: textSub),
+            const SizedBox(height: 12),
+            DataSettingsSection(
+              surfaceVar: surfaceVar,
+              textSub: textSub,
+              primary: primary,
+              dataExportService: widget.dataExportService,
+              backupService: widget.backupService,
+              pickBackupFile: widget.pickBackupFile,
+              onRestored: _loadCurrent,
             ),
             const SizedBox(height: 28),
 
