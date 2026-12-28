@@ -6,10 +6,16 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
-const productionModel = 'gemini-3.1-flash-lite';
+const productionModel = 'gemini-3.5-flash-lite';
 
-Uri _endpointFor(String model, String apiKey) => Uri.parse(
-  'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey',
+const productionFallbackModels = <String>[
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+];
+
+Uri _endpointFor(String model) => Uri.parse(
+  'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
 );
 
 class GeminiResult {
@@ -66,8 +72,9 @@ class GeminiRateLimitException implements Exception {
 }
 
 class GeminiApiException implements Exception {
-  const GeminiApiException(this.message);
+  const GeminiApiException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
 }
 
 Future<GeminiResult> callGemini({
@@ -78,6 +85,7 @@ Future<GeminiResult> callGemini({
   String? photoPath,
   required String userNote,
   int retryCount = 0,
+  http.Client? client,
 }) async {
   assert(
     photoPath != null || userNote.isNotEmpty,
@@ -114,13 +122,15 @@ Future<GeminiResult> callGemini({
     },
   });
 
-  final uri = _endpointFor(model, apiKey);
+  final uri = _endpointFor(model);
   developer.log('[Gemini] POST $model (attempt ${retryCount + 1})');
-  final response = await http.post(
-    uri,
-    headers: {'Content-Type': 'application/json'},
-    body: body,
-  );
+  final headers = {
+    'Content-Type': 'application/json',
+    'x-goog-api-key': apiKey,
+  };
+  final response = client != null
+      ? await client.post(uri, headers: headers, body: body)
+      : await http.post(uri, headers: headers, body: body);
   developer.log('[Gemini] status=${response.statusCode}');
 
   if (response.statusCode == 429 || response.statusCode == 503) {
@@ -136,7 +146,10 @@ Future<GeminiResult> callGemini({
     developer.log(
       '[Gemini] error body: ${response.body.substring(0, response.body.length.clamp(0, 300))}',
     );
-    throw GeminiApiException('HTTP ${response.statusCode}: ${response.body}');
+    throw GeminiApiException(
+      'HTTP ${response.statusCode}: ${response.body}',
+      statusCode: response.statusCode,
+    );
   }
 
   final decoded = jsonDecode(response.body) as Map<String, dynamic>;
@@ -157,20 +170,38 @@ Future<GeminiResult> estimateMeal({
   String? photoPath,
   required String userNote,
   int retryCount = 0,
+  http.Client? client,
 }) async {
   if (apiKey == null || apiKey.isEmpty) {
     throw const GeminiApiException('API key not configured');
   }
 
-  return callGemini(
-    systemPrompt: productionSystemPrompt,
-    responseSchema: productionResponseSchema,
-    model: productionModel,
-    apiKey: apiKey,
-    photoPath: photoPath,
-    userNote: userNote,
-    retryCount: retryCount,
-  );
+  for (var i = 0; i < productionFallbackModels.length; i++) {
+    final model = productionFallbackModels[i];
+    try {
+      return await callGemini(
+        systemPrompt: productionSystemPrompt,
+        responseSchema: productionResponseSchema,
+        model: model,
+        apiKey: apiKey,
+        photoPath: photoPath,
+        userNote: userNote,
+        retryCount: retryCount,
+        client: client,
+      );
+    } on GeminiApiException catch (e) {
+      final hasNext = i + 1 < productionFallbackModels.length;
+      if (e.statusCode == 404 && hasNext) {
+        developer.log(
+          '[Gemini] model $model returned 404 — falling back to ${productionFallbackModels[i + 1]}',
+        );
+        continue;
+      }
+      rethrow;
+    }
+  }
+
+  throw const GeminiApiException('No Gemini model available');
 }
 
 /// Named seam for the production prompt/schema choice, kept separate from
