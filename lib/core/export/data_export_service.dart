@@ -1,19 +1,101 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:isar/isar.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../db/database.dart';
 import '../../features/meals/models/meal.dart';
 import '../../features/weight/models/weight_entry.dart';
-import '../../features/summary/models/daily_summary.dart';
+import '../db/database.dart';
+
+/// Escapes a single CSV field according to RFC 4180.
+///
+/// Fields containing commas, double quotes, CR (`\r`) or LF (`\n`) are
+/// enclosed in double quotes, with any embedded double quote doubled (`""`).
+String escapeCsvField(String value) {
+  if (value.contains(',') ||
+      value.contains('"') ||
+      value.contains('\n') ||
+      value.contains('\r')) {
+    return '"${value.replaceAll('"', '""')}"';
+  }
+  return value;
+}
+
+/// Formats a list of CSV cells as a single RFC 4180 row.
+String formatCsvRow(Iterable<Object?> fields) {
+  return fields.map((f) => escapeCsvField('${f ?? ''}')).join(',');
+}
+
+/// Builds a pure RFC 4180 CSV string for [meals].
+String buildMealsCsv(List<Meal> meals) {
+  final buffer = StringBuffer(
+    'data,hora,fonte,kcal,proteina_g,carb_g,gordura_g,nota\n',
+  );
+  for (final m in meals) {
+    buffer.writeln(
+      formatCsvRow([
+        _formatCsvDate(m.capturedAt),
+        _formatCsvTime(m.capturedAt),
+        m.source.name,
+        m.kcalPoint,
+        m.proteinPoint,
+        m.carbPoint,
+        m.fatPoint,
+        m.userNote,
+      ]),
+    );
+  }
+  return buffer.toString();
+}
+
+/// Builds a pure RFC 4180 CSV string for [weights].
+String buildWeightsCsv(List<WeightEntry> weights) {
+  final buffer = StringBuffer('data,peso_kg,gordura_corporal_pct\n');
+  for (final w in weights) {
+    buffer.writeln(
+      formatCsvRow([
+        _formatCsvDate(w.measuredOn),
+        w.weightKg,
+        w.bodyFatPct ?? '',
+      ]),
+    );
+  }
+  return buffer.toString();
+}
+
+String _formatCsvDate(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+String _formatCsvTime(DateTime d) =>
+    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+String _csvDateTag(DateTime now) =>
+    '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
 
 class DataExportService {
-  Future<void> exportCsv(BuildContext context) async {
-    final meals = await isar.meals
+  DataExportService({
+    Future<Directory> Function()? tempDirectoryProvider,
+    Future<void> Function(List<XFile> files, String subject)? shareFiles,
+    DateTime Function()? clock,
+  }) : _tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory,
+       _shareFiles = shareFiles ?? _defaultShareFiles,
+       _clock = clock ?? DateTime.now;
+
+  final Future<Directory> Function() _tempDirectoryProvider;
+  final Future<void> Function(List<XFile> files, String subject) _shareFiles;
+  final DateTime Function() _clock;
+
+  static Future<void> _defaultShareFiles(
+    List<XFile> files,
+    String subject,
+  ) async {
+    await SharePlus.instance.share(ShareParams(files: files, subject: subject));
+  }
+
+  Future<void> exportCsv({Isar? targetIsar}) async {
+    final db = targetIsar ?? isar;
+    final meals = await db.meals
         .filter()
         .statusEqualTo(MealStatus.done)
         .or()
@@ -21,112 +103,18 @@ class DataExportService {
         .sortByCapturedAt()
         .findAll();
 
-    final weights = await isar.weightEntrys
-        .where()
-        .sortByMeasuredOn()
-        .findAll();
+    final weights = await db.weightEntrys.where().sortByMeasuredOn().findAll();
 
-    final mealscsv = StringBuffer(
-      'data,hora,fonte,kcal,proteina_g,carb_g,gordura_g,nota\n',
-    );
-    for (final m in meals) {
-      mealscsv.writeln(
-        '${_date(m.capturedAt)},${_time(m.capturedAt)},${m.source.name},'
-        '${m.kcalPoint},${m.proteinPoint},${m.carbPoint},${m.fatPoint},'
-        '"${m.userNote.replaceAll('"', '""')}"',
-      );
-    }
-
-    final weightcsv = StringBuffer('data,peso_kg,gordura_corporal_pct\n');
-    for (final w in weights) {
-      weightcsv.writeln(
-        '${_date(w.measuredOn)},${w.weightKg},${w.bodyFatPct ?? ""}',
-      );
-    }
-
-    final dir = await getTemporaryDirectory();
-    final tag = _dateTag();
+    final dir = await _tempDirectoryProvider();
+    final tag = _csvDateTag(_clock());
     final mealsFile = File('${dir.path}/gema_refeicoes_$tag.csv')
-      ..writeAsStringSync(mealscsv.toString());
+      ..writeAsStringSync(buildMealsCsv(meals));
     final weightFile = File('${dir.path}/gema_peso_$tag.csv')
-      ..writeAsStringSync(weightcsv.toString());
+      ..writeAsStringSync(buildWeightsCsv(weights));
 
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(mealsFile.path), XFile(weightFile.path)],
-        subject: 'GEMA — Export $tag',
-      ),
-    );
+    await _shareFiles([
+      XFile(mealsFile.path),
+      XFile(weightFile.path),
+    ], 'GEMA — Exportação CSV $tag');
   }
-
-  Future<void> exportJson(BuildContext context) async {
-    final meals = await isar.meals.where().sortByCapturedAt().findAll();
-
-    final weights = await isar.weightEntrys
-        .where()
-        .sortByMeasuredOn()
-        .findAll();
-
-    final summaries = await isar.dailySummarys.where().sortByDay().findAll();
-
-    final payload = {
-      'exported_at': DateTime.now().toIso8601String(),
-      'version': 1,
-      'meals': meals.map(_mealToMap).toList(),
-      'weights': weights.map(_weightToMap).toList(),
-      'daily_summaries': summaries.map(_summaryToMap).toList(),
-    };
-
-    final dir = await getTemporaryDirectory();
-    final tag = _dateTag();
-    final file = File('${dir.path}/gema_export_$tag.json')
-      ..writeAsStringSync(const JsonEncoder.withIndent('  ').convert(payload));
-
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path)],
-        subject: 'GEMA — Export JSON $tag',
-      ),
-    );
-  }
-
-  String _date(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-  String _time(DateTime d) =>
-      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-
-  String _dateTag() {
-    final now = DateTime.now();
-    return '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-  }
-
-  Map<String, dynamic> _mealToMap(Meal m) => {
-    'id': m.id,
-    'captured_at': m.capturedAt.toIso8601String(),
-    'source': m.source.name,
-    'status': m.status.name,
-    'kcal': m.kcalPoint,
-    'protein_g': m.proteinPoint,
-    'carb_g': m.carbPoint,
-    'fat_g': m.fatPoint,
-    'note': m.userNote,
-  };
-
-  Map<String, dynamic> _weightToMap(WeightEntry w) => {
-    'measured_on': w.measuredOn.toIso8601String(),
-    'weight_kg': w.weightKg,
-    'body_fat_pct': w.bodyFatPct,
-  };
-
-  Map<String, dynamic> _summaryToMap(DailySummary s) => {
-    'day': s.day.toIso8601String(),
-    'kcal_consumed': s.totalKcal,
-    'kcal_target': s.kcalTarget,
-    'protein_g': s.totalProtein,
-    'carb_g': s.totalCarb,
-    'fat_g': s.totalFat,
-    'xp_earned': s.xpEarned,
-    'is_cheat': s.isCheat,
-  };
 }
