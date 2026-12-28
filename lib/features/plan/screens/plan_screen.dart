@@ -8,8 +8,9 @@ import '../models/meal_plan.dart';
 import '../providers/plan_provider.dart';
 import '../widgets/import_plan_sheet.dart';
 import '../widgets/plan_slot_sheet.dart';
+import '../widgets/shopping_list_tab.dart';
 
-enum _PlanSegment { today, guidelines }
+enum _PlanSegment { today, market, guidelines }
 
 class PlanScreen extends ConsumerStatefulWidget {
   const PlanScreen({super.key, this.initialSlotId});
@@ -120,6 +121,17 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                         ),
                         Expanded(
                           child: _SegmentButton(
+                            label: 'Mercado',
+                            selected: _segment == _PlanSegment.market,
+                            primary: primary,
+                            text: text,
+                            isDark: isDark,
+                            onTap: () =>
+                                setState(() => _segment = _PlanSegment.market),
+                          ),
+                        ),
+                        Expanded(
+                          child: _SegmentButton(
                             label: 'Orientações',
                             selected: _segment == _PlanSegment.guidelines,
                             primary: primary,
@@ -135,27 +147,32 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                   ),
                 ),
                 Expanded(
-                  child: _segment == _PlanSegment.today
-                      ? _TodayPlanTab(
-                          plan: plan,
-                          slots: slots,
-                          kcalTarget: goal?.kcalTarget,
-                          isDark: isDark,
-                          text: text,
-                          textSub: textSub,
-                          primary: primary,
-                          primaryCont: primaryCont,
-                          onPrimCont: onPrimCont,
-                          surfaceVar: surfaceVar,
-                        )
-                      : _GuidelinesTab(
-                          plan: plan,
-                          text: text,
-                          textSub: textSub,
-                          primaryCont: primaryCont,
-                          onPrimCont: onPrimCont,
-                          surfaceVar: surfaceVar,
-                        ),
+                  child: switch (_segment) {
+                    _PlanSegment.today => _TodayPlanTab(
+                      plan: plan,
+                      slots: slots,
+                      kcalTarget: goal?.kcalTarget,
+                      isDark: isDark,
+                      text: text,
+                      textSub: textSub,
+                      primary: primary,
+                      primaryCont: primaryCont,
+                      onPrimCont: onPrimCont,
+                      surfaceVar: surfaceVar,
+                    ),
+                    _PlanSegment.market => ShoppingListTab(
+                      plan: plan,
+                      slots: slots,
+                    ),
+                    _PlanSegment.guidelines => _GuidelinesTab(
+                      plan: plan,
+                      text: text,
+                      textSub: textSub,
+                      primaryCont: primaryCont,
+                      onPrimCont: onPrimCont,
+                      surfaceVar: surfaceVar,
+                    ),
+                  },
                 ),
               ],
             ),
