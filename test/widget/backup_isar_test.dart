@@ -22,6 +22,8 @@ import 'package:gema/features/plan/models/shopping_list.dart';
 import 'package:gema/features/plan/providers/plan_provider.dart';
 import 'package:gema/features/plan/providers/shopping_list_provider.dart';
 import 'package:gema/features/products/models/product.dart';
+import 'package:gema/features/reminders/models/reminder_settings.dart';
+import 'package:gema/features/reminders/providers/reminder_provider.dart';
 import 'package:gema/features/summary/models/daily_summary.dart';
 import 'package:gema/features/water/models/water_log.dart';
 import 'package:gema/features/water/providers/water_provider.dart';
@@ -201,6 +203,28 @@ Future<void> _seedAllNineCollections(Isar isar) async {
         ..checked = false,
     ];
 
+  final planReminderGlobal = PlanReminderSetting()
+    ..id = 1001
+    ..slotId = planReminderGlobalSlotId
+    ..enabled = true
+    ..leadMinutes = 15;
+
+  final planReminderSlot = PlanReminderSetting()
+    ..id = 1002
+    ..slotId = 'jantar'
+    ..enabled = false
+    ..leadMinutes = 0;
+
+  final waterReminder = WaterReminderSetting()
+    ..id = 1
+    ..enabled = true
+    ..intervalMinutes = 60
+    ..startHour = 8
+    ..startMinute = 30
+    ..endHour = 20
+    ..endMinute = 45
+    ..dailyGoalMl = 2800;
+
   await isar.writeTxn(() async {
     await isar.mealPlans.putAll([mealPlan1, mealPlan2]);
     await isar.meals.put(meal1);
@@ -216,6 +240,11 @@ Future<void> _seedAllNineCollections(Isar isar) async {
     await isar.products.put(product);
     await isar.waterLogs.put(water);
     await isar.shoppingLists.put(shoppingList);
+    await isar.planReminderSettings.putAll([
+      planReminderGlobal,
+      planReminderSlot,
+    ]);
+    await isar.waterReminderSettings.put(waterReminder);
   });
 }
 
@@ -461,23 +490,53 @@ void main() {
       expect(restoredList.items[2].name, 'Azeite');
       expect(restoredList.items[2].quantity, 1);
       expect(restoredList.items[2].unit, 'garrafa');
+
+      final restoredPlanReminders =
+          (await db.isar.planReminderSettings.where().findAll())
+            ..sort((a, b) => a.id.compareTo(b.id));
+      expect(restoredPlanReminders, hasLength(2));
+      expect(restoredPlanReminders[0].id, 1001);
+      expect(restoredPlanReminders[0].slotId, planReminderGlobalSlotId);
+      expect(restoredPlanReminders[0].enabled, isTrue);
+      expect(restoredPlanReminders[0].leadMinutes, 15);
+      expect(restoredPlanReminders[1].id, 1002);
+      expect(restoredPlanReminders[1].slotId, 'jantar');
+      expect(restoredPlanReminders[1].enabled, isFalse);
+
+      final restoredWaterReminder = (await db.isar.waterReminderSettings.get(
+        1,
+      ))!;
+      expect(restoredWaterReminder.enabled, isTrue);
+      expect(restoredWaterReminder.intervalMinutes, 60);
+      expect(restoredWaterReminder.startHour, 8);
+      expect(restoredWaterReminder.startMinute, 30);
+      expect(restoredWaterReminder.endHour, 20);
+      expect(restoredWaterReminder.endMinute, 45);
+      expect(restoredWaterReminder.dailyGoalMl, 2800);
     },
   );
 
   test(
-    'restores legacy v1 backup JSON without ShoppingList key cleanly',
+    'restores legacy v1 backup JSON without ShoppingList or reminder keys cleanly',
     () async {
       await _seedAllNineCollections(db.isar);
       final rawJson = await BackupService().buildBackupJson();
       final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
-      (decoded['collections'] as Map<String, dynamic>).remove('ShoppingList');
+      final collections = decoded['collections'] as Map<String, dynamic>;
+      collections.remove('ShoppingList');
+      collections.remove('PlanReminderSetting');
+      collections.remove('WaterReminderSetting');
 
       final parsed = parseAndValidateBackup(jsonEncode(decoded));
       expect(parsed.isValid, isTrue);
       expect(parsed.backup!.shoppingLists, isEmpty);
+      expect(parsed.backup!.planReminderSettings, isEmpty);
+      expect(parsed.backup!.waterReminderSettings, isEmpty);
 
       await restoreBackup(parsed.backup!, fileExists: (_) => true);
       expect(await db.isar.shoppingLists.count(), 0);
+      expect(await db.isar.planReminderSettings.count(), 0);
+      expect(await db.isar.waterReminderSettings.count(), 0);
       expect(await db.isar.meals.count(), 1);
     },
   );
@@ -801,6 +860,18 @@ void main() {
         (await container.read(latestShoppingListProvider.future))?.id,
         901,
       );
+      final restoredPlanConfig = await container.read(
+        planReminderConfigProvider.future,
+      );
+      expect(restoredPlanConfig.masterEnabled, isTrue);
+      expect(restoredPlanConfig.leadMinutes, 15);
+      expect(restoredPlanConfig.isSlotEnabled('jantar'), isFalse);
+
+      final restoredWater = await container.read(
+        waterReminderSettingProvider.future,
+      );
+      expect(restoredWater.enabled, isTrue);
+      expect(restoredWater.intervalMinutes, 60);
     },
   );
 }

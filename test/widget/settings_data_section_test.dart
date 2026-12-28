@@ -16,6 +16,8 @@ import 'package:gema/features/goals/providers/goal_provider.dart';
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/plan/models/meal_plan.dart';
 import 'package:gema/features/plan/providers/plan_provider.dart';
+import 'package:gema/features/reminders/models/reminder_settings.dart';
+import 'package:gema/features/reminders/providers/reminder_provider.dart';
 import 'package:gema/features/settings/settings_screen.dart';
 import 'package:gema/features/weight/models/weight_entry.dart';
 
@@ -52,6 +54,12 @@ void main() {
       (ref) => Stream.value(
         db.isar.mealPlans.filter().isActiveEqualTo(true).findFirstSync(),
       ),
+    ),
+    planReminderConfigProvider.overrideWith(
+      (ref) => Stream.value(PlanReminderConfig.empty),
+    ),
+    waterReminderSettingProvider.overrideWith(
+      (ref) => Stream.value(WaterReminderSetting()),
     ),
   ];
 
@@ -340,6 +348,12 @@ void main() {
       );
 
       // Plan settings card refreshed via invalidated activePlanRecordProvider
+      await tester.scrollUntilVisible(
+        find.text('Plano Restaurado'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Plano Restaurado'), findsOneWidget);
 
       // Verify Isar now has the restored data and not the old record

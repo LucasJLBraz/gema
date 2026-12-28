@@ -296,7 +296,7 @@ class _MealByIdProviderElement extends AutoDisposeFutureProviderElement<Meal?>
   int get id => (origin as MealByIdProvider).id;
 }
 
-String _$mealQueueNotifierHash() => r'1b09fd4350f254d7ba29eacbb7ab927fb6512312';
+String _$mealQueueNotifierHash() => r'16159464df4caa6923eb3a01920e640cf87d72ba';
 
 /// See also [MealQueueNotifier].
 @ProviderFor(MealQueueNotifier)

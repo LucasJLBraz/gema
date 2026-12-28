@@ -3,6 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/db/database.dart';
 import '../../../core/time/current_day_provider.dart';
+import '../../reminders/providers/reminder_provider.dart';
 import '../models/water_log.dart';
 
 part 'water_provider.g.dart';
@@ -24,6 +25,7 @@ class TodayWaterMl extends _$TodayWaterMl {
       ..loggedAt = DateTime.now();
     await isar.writeTxn(() => isar.waterLogs.put(entry));
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
   }
 
   Future<void> remove(int ml) async {
@@ -51,5 +53,6 @@ class TodayWaterMl extends _$TodayWaterMl {
       }
     });
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
   }
 }

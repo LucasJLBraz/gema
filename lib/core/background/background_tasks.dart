@@ -1,11 +1,8 @@
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:workmanager/workmanager.dart';
 
 const _taskNightlySummary = 'gema.nightly_summary';
 const _taskPhotoCleanup = 'gema.photo_cleanup';
 const _taskQueueProcessor = 'gema.queue_processor';
-
-final _notifications = FlutterLocalNotificationsPlugin();
 
 /// Called by Workmanager in a background isolate — must be a top-level function.
 @pragma('vm:entry-point')
@@ -63,9 +60,9 @@ Duration _durationUntilMidnight() {
 }
 
 Future<void> _runNightlySummary() async {
-  // Placeholder — full implementation would compute DailySummary from today's meals
-  // and persist it to Isar. Notifications are fired here if targets were hit.
-  await _maybeFireMealReminder();
+  // Placeholder — full implementation will materialize DailySummary from
+  // today's meals and persist it to Isar. Scheduled meal and water reminders
+  // are managed directly by NotificationService.
 }
 
 Future<void> _runPhotoCleanup() async {
@@ -76,58 +73,4 @@ Future<void> _runPhotoCleanup() async {
 Future<void> _runQueueProcessor() async {
   // Placeholder — re-enqueue any Meal records in status=queued or status=error
   // with retryCount < 3.
-}
-
-Future<void> _maybeFireMealReminder() async {
-  final now = DateTime.now();
-  // Remind around lunch (12:00) and dinner (19:00) ± 30 min window
-  final isLunch = now.hour == 12 && now.minute < 30;
-  final isDinner = now.hour == 19 && now.minute < 30;
-  if (!isLunch && !isDinner) return;
-
-  final label = isLunch ? 'Almoço' : 'Jantar';
-  await _notifications.show(
-    isLunch ? 1 : 2,
-    'Hora do $label 📸',
-    'Registre sua refeição agora — abra o GEMA.',
-    const NotificationDetails(
-      android: AndroidNotificationDetails(
-        'gema_meals',
-        'Lembretes de refeição',
-        channelDescription: 'Lembretes adaptativos para registrar refeições',
-        importance: Importance.defaultImportance,
-        priority: Priority.defaultPriority,
-        icon: '@mipmap/ic_launcher',
-      ),
-    ),
-  );
-}
-
-/// Initializes the local notifications plugin. Call from main() on app start.
-Future<void> initNotifications() async {
-  const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-  const settings = InitializationSettings(android: androidSettings);
-  await _notifications.initialize(settings);
-
-  // Create notification channels
-  final androidPlugin = _notifications
-      .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin
-      >();
-  await androidPlugin?.createNotificationChannel(
-    const AndroidNotificationChannel(
-      'gema_meals',
-      'Lembretes de refeição',
-      description: 'Lembretes adaptativos para registrar refeições',
-      importance: Importance.defaultImportance,
-    ),
-  );
-  await androidPlugin?.createNotificationChannel(
-    const AndroidNotificationChannel(
-      'gema_system',
-      'Notificações do sistema',
-      description: 'Resumos diários e alertas',
-      importance: Importance.low,
-    ),
-  );
 }
