@@ -13,6 +13,7 @@ import '../plan/providers/plan_provider.dart';
 import '../plan/widgets/import_plan_sheet.dart';
 import '../weight/providers/weight_provider.dart';
 import 'widgets/data_settings_section.dart';
+import 'widgets/reminders_settings_section.dart';
 import 'widgets/restore_backup_sheet.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -492,6 +493,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _Section(label: 'PLANO ALIMENTAR', textSub: textSub),
             const SizedBox(height: 12),
             _MealPlanSettingsCard(
+              surfaceVar: surfaceVar,
+              textSub: textSub,
+              primary: primary,
+            ),
+            const SizedBox(height: 24),
+
+            _Section(label: 'LEMBRETES', textSub: textSub),
+            const SizedBox(height: 12),
+            RemindersSettingsSection(
               surfaceVar: surfaceVar,
               textSub: textSub,
               primary: primary,
