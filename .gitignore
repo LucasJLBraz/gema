@@ -76,3 +76,7 @@ references/Papers/*.md
 # Local benchmark working data — never commit third-party datasets or raw API dumps.
 benchmark_data/
 benchmark_results/
+
+# Personal meal plans & backups — health data, never commit
+gema-plano-*.json
+gema_backup_*.json
