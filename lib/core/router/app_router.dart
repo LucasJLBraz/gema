@@ -11,6 +11,7 @@ import '../../features/onboarding/screens/onboarding_guard.dart';
 import '../../features/onboarding/screens/onboarding_screen.dart';
 import '../../features/plan/screens/plan_screen.dart';
 import '../../features/products/screens/barcode_screen.dart';
+import '../../features/reminders/providers/reminder_provider.dart';
 import '../../features/settings/settings_screen.dart';
 import '../shell/main_shell.dart';
 
@@ -25,13 +26,21 @@ DateTime? _parseEatenAt(String? rawMs) {
 
 @riverpod
 GoRouter router(Ref ref) {
-  return GoRouter(
+  final notificationService = ref.watch(notificationServiceProvider);
+  final goRouter = GoRouter(
     initialLocation: '/home',
+    refreshListenable: notificationService.routeListenable,
     redirect: (context, state) async {
       final guard = ref.read(onboardingGuardProvider);
       final done = await guard.isComplete();
       if (!done && !state.matchedLocation.startsWith('/onboarding')) {
         return '/onboarding';
+      }
+      if (done) {
+        final pending = notificationService.consumePendingRoute();
+        if (pending != null && pending != state.uri.toString()) {
+          return pending;
+        }
       }
       return null;
     },
@@ -88,4 +97,6 @@ GoRouter router(Ref ref) {
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
     ],
   );
+  ref.onDispose(goRouter.dispose);
+  return goRouter;
 }

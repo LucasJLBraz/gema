@@ -99,7 +99,7 @@ final homeHighlightSlotProvider =
 );
 
 typedef HomeHighlightSlotRef = AutoDisposeProviderRef<ResolvedSlotState?>;
-String _$planNotifierHash() => r'11f9bd9afe5593e7943942eae46dd96ab12fbe10';
+String _$planNotifierHash() => r'9e2636a760ff61f7b91c7e7893f0c31039992c7f';
 
 /// See also [PlanNotifier].
 @ProviderFor(PlanNotifier)

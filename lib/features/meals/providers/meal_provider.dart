@@ -10,6 +10,7 @@ import '../../../core/time/current_day_provider.dart';
 import '../../../core/utils/text_normalization.dart';
 import '../../plan/logic/plan_logic.dart';
 import '../../plan/models/meal_plan.dart';
+import '../../reminders/providers/reminder_provider.dart';
 import '../models/meal.dart';
 
 part 'meal_provider.g.dart';
@@ -100,6 +101,7 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       await isar.meals.put(meal);
     });
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
     return meal.id;
   }
 
@@ -192,6 +194,7 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       }
     });
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
     return meal.id;
   }
 
@@ -324,6 +327,7 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       }
     }
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
   }
 
   Future<int> duplicateMeal(int originalMealId) async {
@@ -380,6 +384,7 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       }
     });
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
     return duplicate.id;
   }
 }

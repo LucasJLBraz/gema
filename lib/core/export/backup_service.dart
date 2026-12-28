@@ -19,12 +19,15 @@ import '../../features/plan/models/shopping_list.dart';
 import '../../features/plan/providers/plan_provider.dart';
 import '../../features/plan/providers/shopping_list_provider.dart';
 import '../../features/products/models/product.dart';
+import '../../features/reminders/models/reminder_settings.dart';
+import '../../features/reminders/providers/reminder_provider.dart';
 import '../../features/summary/models/daily_summary.dart';
 import '../../features/water/models/water_log.dart';
 import '../../features/water/providers/water_provider.dart';
 import '../../features/weight/models/weight_entry.dart';
 import '../../features/weight/providers/weight_provider.dart';
 import '../db/database.dart';
+import '../notifications/notification_service.dart';
 
 /// Aligned with `version` in `pubspec.yaml`.
 const String gemaAppVersion = '1.0.0+1';
@@ -48,11 +51,17 @@ const Set<String> supportedBackupCollectionNames = {
   'WaterLog',
   'MealPlan',
   'ShoppingList',
+  'PlanReminderSetting',
+  'WaterReminderSetting',
 };
 
 /// Collections added after backup_version 1 initial release; absent keys in
 /// older v1 backups are treated as empty lists for backwards compatibility.
-const Set<String> _optionalLegacyV1Collections = {'ShoppingList'};
+const Set<String> _optionalLegacyV1Collections = {
+  'ShoppingList',
+  'PlanReminderSetting',
+  'WaterReminderSetting',
+};
 
 const String _mealComponentsLinkKey = 'meal_components_to_meal';
 
@@ -94,6 +103,8 @@ class ParsedBackup {
     required this.waterLogs,
     required this.mealPlans,
     this.shoppingLists = const [],
+    this.planReminderSettings = const [],
+    this.waterReminderSettings = const [],
     required this.mealComponentLinks,
   });
 
@@ -110,6 +121,8 @@ class ParsedBackup {
   final List<WaterLog> waterLogs;
   final List<MealPlan> mealPlans;
   final List<ShoppingList> shoppingLists;
+  final List<PlanReminderSetting> planReminderSettings;
+  final List<WaterReminderSetting> waterReminderSettings;
   final List<MealComponentLink> mealComponentLinks;
 
   BackupPreview get preview => BackupPreview(
@@ -186,6 +199,9 @@ void _invalidateAll(void Function(ProviderOrFamily provider) invalidate) {
   invalidate(planNotifierProvider);
   invalidate(latestShoppingListProvider);
   invalidate(shoppingListNotifierProvider);
+  invalidate(planReminderConfigProvider);
+  invalidate(waterReminderSettingProvider);
+  invalidate(reminderSettingsNotifierProvider);
 }
 
 /// Parses and validates a complete backup JSON string before touching Isar.
@@ -508,6 +524,53 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
     }
   }
 
+  final planReminderSettings = <PlanReminderSetting>[];
+  final planReminderIds = <int>{};
+  final planReminderSlotIds = <String>{};
+  final rawPlanReminders = collectionsRaw['PlanReminderSetting'];
+  if (rawPlanReminders is List) {
+    for (var i = 0; i < rawPlanReminders.length; i++) {
+      final path = 'collections.PlanReminderSetting[$i]';
+      final item = rawPlanReminders[i];
+      if (item is! Map<String, dynamic>) {
+        errors.add('$path: deve ser um objeto.');
+        continue;
+      }
+      final setting = _parsePlanReminderSetting(item, path, errors);
+      if (setting != null) {
+        if (!planReminderIds.add(setting.id)) {
+          errors.add('$path.id: id duplicado (${setting.id}).');
+        }
+        if (!planReminderSlotIds.add(setting.slotId)) {
+          errors.add('$path.slotId: slotId duplicado ("${setting.slotId}").');
+        }
+        planReminderSettings.add(setting);
+      }
+    }
+  }
+
+  final waterReminderSettings = <WaterReminderSetting>[];
+  final waterReminderIds = <int>{};
+  final rawWaterReminders = collectionsRaw['WaterReminderSetting'];
+  if (rawWaterReminders is List) {
+    for (var i = 0; i < rawWaterReminders.length; i++) {
+      final path = 'collections.WaterReminderSetting[$i]';
+      final item = rawWaterReminders[i];
+      if (item is! Map<String, dynamic>) {
+        errors.add('$path: deve ser um objeto.');
+        continue;
+      }
+      final setting = _parseWaterReminderSetting(item, path, errors);
+      if (setting != null) {
+        if (!waterReminderIds.add(setting.id)) {
+          errors.add('$path.id: id duplicado (${setting.id}).');
+        } else {
+          waterReminderSettings.add(setting);
+        }
+      }
+    }
+  }
+
   // 5. Links
   final componentLinks = <MealComponentLink>[];
   final linkedComponentIds = <int>{};
@@ -579,6 +642,8 @@ BackupParseResult parseAndValidateBackup(String rawJson) {
       waterLogs: waterLogs,
       mealPlans: mealPlans,
       shoppingLists: shoppingLists,
+      planReminderSettings: planReminderSettings,
+      waterReminderSettings: waterReminderSettings,
       mealComponentLinks: componentLinks,
     ),
   );
@@ -590,10 +655,12 @@ Future<RestoreResult> restoreBackup(
   ParsedBackup backup, {
   Isar? targetIsar,
   QueueProcessor? queueProcessor,
+  NotificationService? notificationService,
   bool Function(String path)? fileExists,
 }) async {
   final db = targetIsar ?? isar;
   final qp = queueProcessor ?? QueueProcessor.instance;
+  final notifications = notificationService ?? NotificationService.instance;
   final existsCheck = fileExists ?? (String path) => File(path).existsSync();
 
   var clearedPhotoCount = 0;
@@ -632,6 +699,12 @@ Future<RestoreResult> restoreBackup(
       .toList();
   final shoppingListsToWrite = backup.shoppingLists
       .map(_cloneShoppingList)
+      .toList();
+  final planRemindersToWrite = backup.planReminderSettings
+      .map(_clonePlanReminderSetting)
+      .toList();
+  final waterRemindersToWrite = backup.waterReminderSettings
+      .map(_cloneWaterReminderSetting)
       .toList();
 
   final mealById = <int, Meal>{for (final m in mealsToWrite) m.id: m};
@@ -674,6 +747,12 @@ Future<RestoreResult> restoreBackup(
       if (shoppingListsToWrite.isNotEmpty) {
         await db.shoppingLists.putAll(shoppingListsToWrite);
       }
+      if (planRemindersToWrite.isNotEmpty) {
+        await db.planReminderSettings.putAll(planRemindersToWrite);
+      }
+      if (waterRemindersToWrite.isNotEmpty) {
+        await db.waterReminderSettings.putAll(waterRemindersToWrite);
+      }
 
       for (final link in backup.mealComponentLinks) {
         final comp = compById[link.componentId];
@@ -691,6 +770,8 @@ Future<RestoreResult> restoreBackup(
     qp.resume();
   }
 
+  await notifications.syncAllRemindersSafe(targetIsar: db);
+
   return RestoreResult(
     preview: backup.preview,
     clearedPhotoCount: clearedPhotoCount,
@@ -705,6 +786,7 @@ class BackupService {
     Future<void> Function(List<XFile> files, String subject)? shareFiles,
     DateTime Function()? clock,
     this.queueProcessor,
+    this.notificationService,
     this.fileExists,
   }) : _tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory,
        _shareFiles = shareFiles ?? _defaultShareFiles,
@@ -714,6 +796,7 @@ class BackupService {
   final Future<void> Function(List<XFile> files, String subject) _shareFiles;
   final DateTime Function() _clock;
   final QueueProcessor? queueProcessor;
+  final NotificationService? notificationService;
   final bool Function(String path)? fileExists;
 
   static Future<void> _defaultShareFiles(
@@ -752,6 +835,12 @@ class BackupService {
       ..sort((a, b) => a.id.compareTo(b.id));
     final shoppingLists = (await db.shoppingLists.where().findAll())
       ..sort((a, b) => a.id.compareTo(b.id));
+    final planReminderSettings =
+        (await db.planReminderSettings.where().findAll())
+          ..sort((a, b) => a.id.compareTo(b.id));
+    final waterReminderSettings =
+        (await db.waterReminderSettings.where().findAll())
+          ..sort((a, b) => a.id.compareTo(b.id));
 
     final componentLinks = <Map<String, int>>[];
     for (final comp in components) {
@@ -778,6 +867,12 @@ class BackupService {
         'WaterLog': waterLogs.map(_waterLogToMap).toList(),
         'MealPlan': mealPlans.map(_mealPlanToMap).toList(),
         'ShoppingList': shoppingLists.map(_shoppingListToMap).toList(),
+        'PlanReminderSetting': planReminderSettings
+            .map(_planReminderSettingToMap)
+            .toList(),
+        'WaterReminderSetting': waterReminderSettings
+            .map(_waterReminderSettingToMap)
+            .toList(),
       },
       'links': {_mealComponentsLinkKey: componentLinks},
     };
@@ -806,12 +901,14 @@ class BackupService {
     ParsedBackup backup, {
     Isar? targetIsar,
     QueueProcessor? queueProcessor,
+    NotificationService? notificationService,
     bool Function(String path)? fileExists,
   }) {
     return restoreBackup(
       backup,
       targetIsar: targetIsar,
       queueProcessor: queueProcessor ?? this.queueProcessor,
+      notificationService: notificationService ?? this.notificationService,
       fileExists: fileExists ?? this.fileExists,
     );
   }
@@ -963,6 +1060,24 @@ Map<String, dynamic> _shoppingItemToMap(ShoppingItem item) => {
   'unit': item.unit,
   'adLibitum': item.adLibitum,
   'checked': item.checked,
+};
+
+Map<String, dynamic> _planReminderSettingToMap(PlanReminderSetting s) => {
+  'id': s.id,
+  'slotId': s.slotId,
+  'enabled': s.enabled,
+  'leadMinutes': s.leadMinutes,
+};
+
+Map<String, dynamic> _waterReminderSettingToMap(WaterReminderSetting s) => {
+  'id': s.id,
+  'enabled': s.enabled,
+  'intervalMinutes': s.intervalMinutes,
+  'startHour': s.startHour,
+  'startMinute': s.startMinute,
+  'endHour': s.endHour,
+  'endMinute': s.endMinute,
+  'dailyGoalMl': s.dailyGoalMl,
 };
 
 // ── Explicit per-collection parsers & validators ─────────────────────────────
@@ -1402,6 +1517,77 @@ ShoppingItem? _parseShoppingItem(
     ..checked = checked!;
 }
 
+PlanReminderSetting? _parsePlanReminderSetting(
+  Map<String, dynamic> m,
+  String path,
+  List<String> errors,
+) {
+  final startErrors = errors.length;
+  final id = _readRequiredId(m, path, errors);
+  final slotId = _readRequiredString(m, 'slotId', path, errors);
+  final enabled = _readRequiredBool(m, 'enabled', path, errors);
+  final leadMinutes = _readRequiredInt(m, 'leadMinutes', path, errors);
+  if (leadMinutes != null && leadMinutes < 0) {
+    errors.add(
+      '${_fieldPath(path, 'leadMinutes')}: deve ser maior ou igual a 0.',
+    );
+  }
+
+  if (errors.length > startErrors) return null;
+
+  return PlanReminderSetting()
+    ..id = id!
+    ..slotId = slotId!
+    ..enabled = enabled!
+    ..leadMinutes = leadMinutes!;
+}
+
+WaterReminderSetting? _parseWaterReminderSetting(
+  Map<String, dynamic> m,
+  String path,
+  List<String> errors,
+) {
+  final startErrors = errors.length;
+  final id = _readRequiredId(m, path, errors);
+  final enabled = _readRequiredBool(m, 'enabled', path, errors);
+  final intervalMinutes = _readRequiredInt(m, 'intervalMinutes', path, errors);
+  if (intervalMinutes != null && intervalMinutes <= 0) {
+    errors.add('${_fieldPath(path, 'intervalMinutes')}: deve ser maior que 0.');
+  }
+  final startHour = _readRequiredInt(m, 'startHour', path, errors);
+  if (startHour != null && (startHour < 0 || startHour > 23)) {
+    errors.add('${_fieldPath(path, 'startHour')}: deve estar entre 0 e 23.');
+  }
+  final startMinute = _readRequiredInt(m, 'startMinute', path, errors);
+  if (startMinute != null && (startMinute < 0 || startMinute > 59)) {
+    errors.add('${_fieldPath(path, 'startMinute')}: deve estar entre 0 e 59.');
+  }
+  final endHour = _readRequiredInt(m, 'endHour', path, errors);
+  if (endHour != null && (endHour < 0 || endHour > 23)) {
+    errors.add('${_fieldPath(path, 'endHour')}: deve estar entre 0 e 23.');
+  }
+  final endMinute = _readRequiredInt(m, 'endMinute', path, errors);
+  if (endMinute != null && (endMinute < 0 || endMinute > 59)) {
+    errors.add('${_fieldPath(path, 'endMinute')}: deve estar entre 0 e 59.');
+  }
+  final dailyGoalMl = _readRequiredInt(m, 'dailyGoalMl', path, errors);
+  if (dailyGoalMl != null && dailyGoalMl <= 0) {
+    errors.add('${_fieldPath(path, 'dailyGoalMl')}: deve ser maior que 0.');
+  }
+
+  if (errors.length > startErrors) return null;
+
+  return WaterReminderSetting()
+    ..id = id!
+    ..enabled = enabled!
+    ..intervalMinutes = intervalMinutes!
+    ..startHour = startHour!
+    ..startMinute = startMinute!
+    ..endHour = endHour!
+    ..endMinute = endMinute!
+    ..dailyGoalMl = dailyGoalMl!;
+}
+
 // ── Field reader helpers ─────────────────────────────────────────────────────
 
 String _fieldPath(String parent, String key) =>
@@ -1656,3 +1842,21 @@ ShoppingList _cloneShoppingList(ShoppingList s) => ShoppingList()
         ..adLibitum = item.adLibitum
         ..checked = item.checked,
   ];
+
+PlanReminderSetting _clonePlanReminderSetting(PlanReminderSetting s) =>
+    PlanReminderSetting()
+      ..id = s.id
+      ..slotId = s.slotId
+      ..enabled = s.enabled
+      ..leadMinutes = s.leadMinutes;
+
+WaterReminderSetting _cloneWaterReminderSetting(WaterReminderSetting s) =>
+    WaterReminderSetting()
+      ..id = s.id
+      ..enabled = s.enabled
+      ..intervalMinutes = s.intervalMinutes
+      ..startHour = s.startHour
+      ..startMinute = s.startMinute
+      ..endHour = s.endHour
+      ..endMinute = s.endMinute
+      ..dailyGoalMl = s.dailyGoalMl;

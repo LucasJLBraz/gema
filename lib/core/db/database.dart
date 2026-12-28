@@ -7,6 +7,7 @@ import '../../features/meals/models/meal.dart';
 import '../../features/plan/models/meal_plan.dart';
 import '../../features/plan/models/shopping_list.dart';
 import '../../features/products/models/product.dart';
+import '../../features/reminders/models/reminder_settings.dart';
 import '../../features/summary/models/daily_summary.dart';
 import '../../features/water/models/water_log.dart';
 import '../../features/weight/models/weight_entry.dart';
@@ -22,6 +23,8 @@ const gemaSchemas = <CollectionSchema<dynamic>>[
   WaterLogSchema,
   MealPlanSchema,
   ShoppingListSchema,
+  PlanReminderSettingSchema,
+  WaterReminderSettingSchema,
 ];
 
 late Isar isar;

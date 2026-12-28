@@ -5,6 +5,7 @@ import '../../../core/db/database.dart';
 import '../../../core/time/current_day_provider.dart';
 import '../../meals/models/meal.dart';
 import '../../meals/providers/meal_provider.dart';
+import '../../reminders/providers/reminder_provider.dart';
 import '../logic/plan_logic.dart';
 import '../logic/plan_parser.dart';
 import '../models/meal_plan.dart';
@@ -194,6 +195,7 @@ class PlanNotifier extends _$PlanNotifier {
     });
 
     ref.invalidateSelf();
+    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
     return result;
   }
 }
