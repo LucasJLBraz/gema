@@ -2,32 +2,29 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:isar/isar.dart';
 
 import 'package:gema/core/db/database.dart' as db;
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/providers/recurring_meal_suggestions_provider.dart';
 
+import '../helpers/isar_test_helper.dart';
+
 void main() {
   late Directory tempDir;
 
   setUpAll(() async {
-    await Isar.initializeIsarCore(download: true);
+    await ensureIsarCoreInitialized();
   });
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp(
-      'gema_recurring_suggestions_test_',
+    tempDir = await openTestIsar(
+      schemas: [MealSchema, MealComponentSchema],
+      prefix: 'gema_recurring_suggestions_test_',
     );
-    db.isar = await Isar.open([
-      MealSchema,
-      MealComponentSchema,
-    ], directory: tempDir.path);
   });
 
   tearDown(() async {
-    await db.isar.close(deleteFromDisk: true);
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    await closeTestIsar(tempDir);
   });
 
   Future<int> insertDoneMeal({
