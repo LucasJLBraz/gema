@@ -763,7 +763,7 @@ List<ShoppingItem> buildShoppingItems({
           ..checked = false,
       );
     } else {
-      final steps = ((purchaseGrams - shoppingFloatTolerance) / 50.0).ceil();
+      final steps = (purchaseGrams / 50.0 - shoppingFloatTolerance).ceil();
       final roundedGrams = ((steps < 1 ? 1 : steps) * 50).toDouble();
       items.add(
         ShoppingItem()

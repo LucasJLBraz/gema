@@ -1331,6 +1331,9 @@ ShoppingList? _parseShoppingList(
   final createdAt = _readRequiredDate(m, 'createdAt', path, errors);
   final startsOn = _readRequiredDate(m, 'startsOn', path, errors);
   final days = _readRequiredInt(m, 'days', path, errors);
+  if (days != null && days < 1) {
+    errors.add('${_fieldPath(path, 'days')}: deve ser maior ou igual a 1.');
+  }
   final planRef = _readRequiredString(m, 'planRef', path, errors);
   final configJson = _readRequiredString(
     m,

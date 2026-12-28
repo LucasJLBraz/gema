@@ -774,8 +774,8 @@ class _StepperControl extends StatelessWidget {
           ),
           visualDensity: VisualDensity.compact,
         ),
-        SizedBox(
-          width: 64,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 64),
           child: Text(
             valueLabel,
             style: GemaTextStyles.dataMono.copyWith(color: text),
