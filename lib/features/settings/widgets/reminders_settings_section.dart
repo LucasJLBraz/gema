@@ -487,13 +487,17 @@ class _TimeWindowButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                label,
-                style: GemaTextStyles.micro.copyWith(
-                  color: textSub,
-                  letterSpacing: 0,
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: GemaTextStyles.micro.copyWith(
+                    color: textSub,
+                    letterSpacing: 0,
+                  ),
                 ),
               ),
+              const SizedBox(width: 6),
               Text(
                 timeText,
                 style: GemaTextStyles.dataMono.copyWith(
