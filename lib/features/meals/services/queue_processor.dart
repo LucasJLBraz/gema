@@ -9,24 +9,82 @@ import '../../../core/gemini/gemini_service.dart' as gemini;
 import '../../../core/utils/text_normalization.dart';
 import '../models/meal.dart';
 
+typedef ApiKeyLoader = Future<String?> Function();
+typedef MealEstimator =
+    Future<gemini.GeminiResult> Function({
+      required String? apiKey,
+      required String? photoPath,
+      required String userNote,
+      required int retryCount,
+    });
+
 /// Singleton that watches Isar for queued meals and processes them
 /// automatically in the foreground. Start once from main().
 class QueueProcessor {
-  QueueProcessor._();
+  QueueProcessor._({
+    Isar Function()? isarProvider,
+    ApiKeyLoader? apiKeyLoader,
+    MealEstimator? mealEstimator,
+    this.interCallDelay = const Duration(seconds: 5),
+  }) : _isarProvider = isarProvider ?? _defaultIsar,
+       _apiKeyLoader = apiKeyLoader ?? gemini.loadApiKey,
+       _mealEstimator = mealEstimator ?? _defaultMealEstimator;
+
+  @visibleForTesting
+  factory QueueProcessor.forTest({
+    Isar Function()? isarProvider,
+    ApiKeyLoader? apiKeyLoader,
+    MealEstimator? mealEstimator,
+    Duration interCallDelay = Duration.zero,
+  }) => QueueProcessor._(
+    isarProvider: isarProvider,
+    apiKeyLoader: apiKeyLoader,
+    mealEstimator: mealEstimator,
+    interCallDelay: interCallDelay,
+  );
+
   static final instance = QueueProcessor._();
 
+  static Isar _defaultIsar() => isar;
+
+  static Future<gemini.GeminiResult> _defaultMealEstimator({
+    required String? apiKey,
+    required String? photoPath,
+    required String userNote,
+    required int retryCount,
+  }) {
+    return gemini.estimateMeal(
+      apiKey: apiKey,
+      photoPath: photoPath,
+      userNote: userNote,
+      retryCount: retryCount,
+    );
+  }
+
+  final Isar Function() _isarProvider;
+  final ApiKeyLoader _apiKeyLoader;
+  final MealEstimator _mealEstimator;
+  final Duration interCallDelay;
+
   bool _running = false;
+  bool _paused = false;
+  int _epoch = 0;
+  Future<void>? _activeRun;
+  Completer<void>? _delayCancel;
   StreamSubscription<List<Meal>>? _sub;
+
+  bool get isPaused => _paused;
+  bool get isRunning => _running;
 
   /// Begin watching for queued meals. Safe to call multiple times.
   void start() {
-    _sub ??= isar.meals
+    _sub ??= _isarProvider().meals
         .filter()
         .statusEqualTo(MealStatus.queued)
         .watch(fireImmediately: true)
         .listen((queued) {
-          if (queued.isNotEmpty && !_running) {
-            _processAll();
+          if (queued.isNotEmpty && !_running && !_paused) {
+            _startRun();
           }
         });
   }
@@ -34,84 +92,169 @@ class QueueProcessor {
   void stop() {
     _sub?.cancel();
     _sub = null;
+    _epoch++;
+    _cancelDelay();
+  }
+
+  /// Pauses queue processing and waits for any in-flight iteration to finish.
+  ///
+  /// Any HTTP response that finishes after pausing is discarded instead of
+  /// being written to Isar, preventing a late response from overwriting a
+  /// freshly restored database.
+  Future<void> pauseAndDrain() async {
+    _paused = true;
+    _epoch++;
+    _cancelDelay();
+    final pending = _activeRun;
+    if (pending != null) {
+      await pending;
+    }
+  }
+
+  /// Resumes queue processing after [pauseAndDrain].
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    if (_sub != null && !_running) {
+      _startRun();
+    }
+  }
+
+  void _startRun() {
+    if (_running || _paused) return;
+    _activeRun = _processAll();
+  }
+
+  void _cancelDelay() {
+    final c = _delayCancel;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    }
+    _delayCancel = null;
+  }
+
+  Future<void> _interruptibleDelay(Duration duration, int runEpoch) async {
+    if (duration <= Duration.zero || _paused || _epoch != runEpoch) return;
+    final completer = Completer<void>();
+    _delayCancel = completer;
+    try {
+      await Future.any<void>([
+        Future<void>.delayed(duration),
+        completer.future,
+      ]);
+    } finally {
+      if (identical(_delayCancel, completer)) {
+        _delayCancel = null;
+      }
+    }
   }
 
   Future<void> _processAll() async {
-    if (_running) return;
+    if (_running || _paused) return;
     _running = true;
+    final runEpoch = _epoch;
+    final db = _isarProvider();
     debugPrint('[QueueProcessor] starting run');
 
     try {
-      while (true) {
-        final queued = await isar.meals
+      while (!_paused && _epoch == runEpoch) {
+        final queued = await db.meals
             .filter()
             .statusEqualTo(MealStatus.queued)
             .sortByCreatedAt()
             .findAll();
-        if (queued.isEmpty) break;
+        if (queued.isEmpty || _paused || _epoch != runEpoch) break;
 
         final meal = queued.first;
 
         // Meals with neither photo nor note cannot be analysed → mark error
         if (meal.photoPath == null && meal.userNote.isEmpty) {
-          await isar.writeTxn(() async {
+          if (_paused || _epoch != runEpoch) break;
+          await db.writeTxn(() async {
             meal.status = MealStatus.error;
-            await isar.meals.put(meal);
+            await db.meals.put(meal);
           });
           continue;
         }
 
         // Mark as processing so the UI reflects it immediately
-        await isar.writeTxn(() async {
+        if (_paused || _epoch != runEpoch) break;
+        await db.writeTxn(() async {
           meal.status = MealStatus.processing;
-          await isar.meals.put(meal);
+          await db.meals.put(meal);
         });
 
         try {
           debugPrint('[QueueProcessor] analysing meal ${meal.id}');
-          final apiKey = await gemini.loadApiKey();
-          final result = await gemini.estimateMeal(
+          final apiKey = await _apiKeyLoader();
+          if (_paused || _epoch != runEpoch) break;
+
+          final result = await _mealEstimator(
             apiKey: apiKey,
             photoPath: meal.photoPath,
             userNote: meal.userNote,
             retryCount: meal.retryCount,
           );
 
-          await _applyResult(meal, result);
+          // Discard late HTTP response if paused while request was in flight
+          if (_paused || _epoch != runEpoch) {
+            debugPrint(
+              '[QueueProcessor] paused during request; discarding result for meal ${meal.id}',
+            );
+            break;
+          }
+
+          await _applyResult(db, meal, result, runEpoch: runEpoch);
 
           // Spec: ≥ 4–6 s between Gemini calls
-          await Future<void>.delayed(const Duration(seconds: 5));
+          await _interruptibleDelay(interCallDelay, runEpoch);
         } on gemini.GeminiRateLimitException catch (e) {
+          if (_paused || _epoch != runEpoch) break;
           debugPrint(
             '[QueueProcessor] rate-limited, waiting ${e.retryAfterSeconds}s',
           );
           // Reset to queued with bumped retry count, then wait
-          await isar.writeTxn(() async {
+          await db.writeTxn(() async {
             meal
               ..status = MealStatus.queued
               ..retryCount = meal.retryCount + 1
               ..updatedAt = DateTime.now();
-            await isar.meals.put(meal);
+            await db.meals.put(meal);
           });
-          await Future<void>.delayed(Duration(seconds: e.retryAfterSeconds));
+          await _interruptibleDelay(
+            Duration(seconds: e.retryAfterSeconds),
+            runEpoch,
+          );
         } catch (e) {
+          if (_paused || _epoch != runEpoch) break;
           debugPrint('[QueueProcessor] error for meal ${meal.id}: $e');
-          await isar.writeTxn(() async {
+          await db.writeTxn(() async {
             meal
               ..status = MealStatus.error
               ..updatedAt = DateTime.now();
-            await isar.meals.put(meal);
+            await db.meals.put(meal);
           });
         }
       }
     } finally {
       _running = false;
+      _activeRun = null;
+      _cancelDelay();
       debugPrint('[QueueProcessor] run complete');
     }
   }
 
-  Future<void> _applyResult(Meal meal, gemini.GeminiResult result) async {
-    await isar.writeTxn(() async {
+  Future<void> _applyResult(
+    Isar db,
+    Meal meal,
+    gemini.GeminiResult result, {
+    required int runEpoch,
+  }) async {
+    if (_paused || _epoch != runEpoch) return;
+
+    await db.writeTxn(() async {
+      if (_paused || _epoch != runEpoch) return;
+
       meal
         ..kcalMin = result.kcalMin
         ..kcalMax = result.kcalMax
@@ -135,7 +278,7 @@ class QueueProcessor {
             : result.mealSummary
         ..status = MealStatus.done
         ..updatedAt = DateTime.now();
-      await isar.meals.put(meal);
+      await db.meals.put(meal);
 
       final compObjects = result.components.map((c) {
         return MealComponent()
@@ -147,7 +290,7 @@ class QueueProcessor {
           ..estimatedMassG = (c['estimated_mass_g'] as num?)?.toInt();
       }).toList();
 
-      await isar.mealComponents.putAll(compObjects);
+      await db.mealComponents.putAll(compObjects);
       await meal.components.load();
       meal.components.addAll(compObjects);
       await meal.components.save();
