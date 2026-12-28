@@ -211,13 +211,53 @@ void main() {
       expect(joined, contains('mais de um plano marcado como ativo'));
     });
 
-    test('accepts legacy v1 backup missing ShoppingList key as empty list', () {
+    test(
+      'accepts legacy v1 backup missing ShoppingList and reminder keys as empty lists',
+      () {
+        final map = _emptyValidBackupMap();
+        final collections = map['collections'] as Map<String, dynamic>;
+        collections.remove('ShoppingList');
+        collections.remove('PlanReminderSetting');
+        collections.remove('WaterReminderSetting');
+
+        final result = parseAndValidateBackup(jsonEncode(map));
+        expect(result.isValid, isTrue);
+        expect(result.backup!.shoppingLists, isEmpty);
+        expect(result.backup!.planReminderSettings, isEmpty);
+        expect(result.backup!.waterReminderSettings, isEmpty);
+      },
+    );
+
+    test('validates PlanReminderSetting and WaterReminderSetting fields', () {
       final map = _emptyValidBackupMap();
-      (map['collections'] as Map<String, dynamic>).remove('ShoppingList');
+      final collections = map['collections'] as Map<String, dynamic>;
+      collections['PlanReminderSetting'] = [
+        {'id': 1, 'slotId': '__global__', 'enabled': true, 'leadMinutes': -5},
+        {'id': 2, 'slotId': 'cafe', 'enabled': true, 'leadMinutes': 0},
+        {'id': 3, 'slotId': 'cafe', 'enabled': false, 'leadMinutes': 0},
+      ];
+      collections['WaterReminderSetting'] = [
+        {
+          'id': 1,
+          'enabled': true,
+          'intervalMinutes': 0,
+          'startHour': 25,
+          'startMinute': 0,
+          'endHour': 21,
+          'endMinute': 70,
+          'dailyGoalMl': -100,
+        },
+      ];
 
       final result = parseAndValidateBackup(jsonEncode(map));
-      expect(result.isValid, isTrue);
-      expect(result.backup!.shoppingLists, isEmpty);
+      expect(result.isValid, isFalse);
+      final joined = result.errors.join('\n');
+      expect(joined, contains('leadMinutes'));
+      expect(joined, contains('slotId duplicado'));
+      expect(joined, contains('intervalMinutes'));
+      expect(joined, contains('startHour'));
+      expect(joined, contains('endMinute'));
+      expect(joined, contains('dailyGoalMl'));
     });
 
     test('validates ShoppingList embedded items fields', () {
