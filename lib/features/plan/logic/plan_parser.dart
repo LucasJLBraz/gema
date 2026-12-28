@@ -260,8 +260,8 @@ PlanParseResult parsePlanJson(String rawJson) {
         } else {
           validSlotTime = slotTime;
           validTimeMinutes = totalMinutes;
+          previousTimeMinutes = totalMinutes;
         }
-        previousTimeMinutes = totalMinutes;
       }
 
       final slotEmoji = rawSlot['emoji'];

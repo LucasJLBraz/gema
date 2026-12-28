@@ -297,7 +297,10 @@ class _TodayPlanTab extends StatelessWidget {
                 style: GemaTextStyles.title.copyWith(color: text),
               ),
               const SizedBox(height: 6),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     'Plano: ~$dayPlanKcal kcal',
@@ -305,7 +308,7 @@ class _TodayPlanTab extends StatelessWidget {
                   ),
                   if (kcalTarget != null) ...[
                     Text(
-                      '  ·  ',
+                      '·',
                       style: GemaTextStyles.body.copyWith(color: textSub),
                     ),
                     Text(

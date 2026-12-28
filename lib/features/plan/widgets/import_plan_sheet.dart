@@ -63,13 +63,32 @@ class _ImportPlanSheetState extends ConsumerState<ImportPlanSheet> {
       _validationErrors = const [];
     });
     String? content;
-    if (widget.pickJsonFile != null) {
-      content = await widget.pickJsonFile!();
-    } else {
-      const jsonGroup = XTypeGroup(label: 'JSON', extensions: ['json']);
-      final file = await openFile(acceptedTypeGroups: [jsonGroup]);
-      if (file == null) return;
-      content = await file.readAsString();
+    try {
+      if (widget.pickJsonFile != null) {
+        content = await widget.pickJsonFile!();
+      } else {
+        const jsonGroup = XTypeGroup(label: 'JSON', extensions: ['json']);
+        final file = await openFile(acceptedTypeGroups: [jsonGroup]);
+        if (file == null) return;
+        final length = await file.length();
+        if (length > maxPlanJsonBytes) {
+          if (!mounted) return;
+          setState(() {
+            _statusError = 'O arquivo excede o limite de 1 MB.';
+            _previewDoc = null;
+          });
+          return;
+        }
+        content = await file.readAsString();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusError =
+            'Não foi possível ler o arquivo selecionado. Verifique se é um JSON UTF-8 válido.';
+        _previewDoc = null;
+      });
+      return;
     }
     if (!mounted || content == null) return;
     _validateRawJson(content);
