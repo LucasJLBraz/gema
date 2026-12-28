@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/time/current_day_provider.dart';
 import '../goals/providers/goal_provider.dart';
 import '../home/widgets/calorie_ring.dart';
 import '../home/widgets/macro_bars.dart';
@@ -21,18 +22,22 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   static const _dayCount = 30;
 
   late DateTime _selectedDay;
+  late DateTime _lastToday;
   late List<DateTime> _days;
   late ScrollController _calendarScroll;
+
+  List<DateTime> _buildDays(DateTime today) => List.generate(
+    _dayCount,
+    (i) => today.subtract(Duration(days: _dayCount - 1 - i)),
+  );
 
   @override
   void initState() {
     super.initState();
-    final today = _startOfDay(DateTime.now());
+    final today = ref.read(currentDayProvider);
+    _lastToday = today;
     _selectedDay = today;
-    _days = List.generate(
-      _dayCount,
-      (i) => today.subtract(Duration(days: _dayCount - 1 - i)),
-    );
+    _days = _buildDays(today);
     _calendarScroll = ScrollController();
     // Scroll to today after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected());
@@ -44,9 +49,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     super.dispose();
   }
 
-  DateTime _startOfDay(DateTime d) => DateTime(d.year, d.month, d.day);
-
   void _scrollToSelected() {
+    if (!_calendarScroll.hasClients) return;
     final idx = _days.indexWhere((d) => d.isAtSameMomentAs(_selectedDay));
     if (idx < 0) return;
     const itemW = 56.0;
@@ -61,6 +65,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final today = ref.watch(currentDayProvider);
+    if (!today.isAtSameMomentAs(_lastToday)) {
+      final wasOnToday = _selectedDay.isAtSameMomentAs(_lastToday);
+      _lastToday = today;
+      _days = _buildDays(today);
+      if (wasOnToday) {
+        _selectedDay = today;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _scrollToSelected(),
+        );
+      }
+    }
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final mealsAsync = ref.watch(mealsForDayProvider(_selectedDay));
     final goalAsync = ref.watch(activeGoalProvider);
@@ -113,7 +130,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         ? GemaColors.darkOutlineVar
         : GemaColors.lightOutlineVar;
 
-    final today = _startOfDay(DateTime.now());
     final isToday = _selectedDay.isAtSameMomentAs(today);
     final titleLabel = isToday
         ? 'Hoje'

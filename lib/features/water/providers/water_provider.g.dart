@@ -6,7 +6,7 @@ part of 'water_provider.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$todayWaterMlHash() => r'79147a6236dc157e0b8226a768e09d16dedfed38';
+String _$todayWaterMlHash() => r'66afd950429d871e1900f029edad4aa8d74719f4';
 
 /// See also [TodayWaterMl].
 @ProviderFor(TodayWaterMl)

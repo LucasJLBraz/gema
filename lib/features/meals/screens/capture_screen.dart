@@ -13,7 +13,18 @@ import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 
 class CaptureScreen extends ConsumerStatefulWidget {
-  const CaptureScreen({super.key});
+  const CaptureScreen({
+    super.key,
+    this.planRef,
+    this.planSlotId,
+    this.eatenAt,
+    this.returnTo,
+  });
+
+  final String? planRef;
+  final String? planSlotId;
+  final DateTime? eatenAt;
+  final String? returnTo;
 
   @override
   ConsumerState<CaptureScreen> createState() => _CaptureScreenState();
@@ -135,9 +146,22 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           source: MealSource.aiPhoto,
           photoPath: destPath,
           userNote: _noteCtrl.text,
+          capturedAt: widget.eatenAt,
+          planRef: widget.planRef,
+          planSlotId: widget.planSlotId,
+          planFollowed: widget.planSlotId != null ? false : null,
         );
 
-    if (mounted) context.pushReplacement('/confirm?mealId=$mealId');
+    if (mounted) {
+      final uri = Uri(
+        path: '/confirm',
+        queryParameters: {
+          'mealId': '$mealId',
+          if (widget.returnTo != null) 'returnTo': widget.returnTo!,
+        },
+      );
+      context.pushReplacement(uri.toString());
+    }
   }
 
   @override

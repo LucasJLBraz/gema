@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,28 +6,21 @@ import 'package:isar/isar.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/db/database.dart';
+import '../../../core/time/current_day_provider.dart';
 import '../../../core/utils/text_normalization.dart';
+import '../../plan/logic/plan_logic.dart';
+import '../../plan/models/meal_plan.dart';
 import '../models/meal.dart';
 
 part 'meal_provider.g.dart';
 
-DateTime _today() {
-  final now = DateTime.now();
-  return DateTime(now.year, now.month, now.day);
-}
-
-DateTime _tomorrow() {
-  final t = _today();
-  return DateTime(t.year, t.month, t.day + 1);
-}
-
 @riverpod
 Stream<List<Meal>> todayMeals(TodayMealsRef ref) {
-  final today = _today();
-  final tomorrow = _tomorrow();
+  final today = ref.watch(currentDayProvider);
+  final tomorrow = DateTime(today.year, today.month, today.day + 1);
   return isar.meals
       .filter()
-      .capturedAtBetween(today, tomorrow)
+      .capturedAtBetween(today, tomorrow, includeUpper: false)
       .not()
       .statusEqualTo(MealStatus.error)
       .sortByCapturedAt()
@@ -39,7 +33,7 @@ Stream<List<Meal>> mealsForDay(MealsForDayRef ref, DateTime day) {
   final end = DateTime(day.year, day.month, day.day + 1);
   return isar.meals
       .filter()
-      .capturedAtBetween(start, end)
+      .capturedAtBetween(start, end, includeUpper: false)
       .not()
       .statusEqualTo(MealStatus.error)
       .sortByCapturedAt()
@@ -66,14 +60,20 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     int proteinPoint = 0,
     int carbPoint = 0,
     int fatPoint = 0,
+    DateTime? capturedAt,
+    String? planRef,
+    String? planSlotId,
+    bool? planFollowed,
   }) async {
     final now = DateTime.now();
-    final status = source == MealSource.quickAdd || source == MealSource.manual
-        ? MealStatus.provisional
-        : MealStatus.queued;
+    final status = switch (source) {
+      MealSource.quickAdd || MealSource.manual => MealStatus.provisional,
+      MealSource.barcode || MealSource.plan => MealStatus.done,
+      MealSource.aiPhoto => MealStatus.queued,
+    };
 
     final meal = Meal()
-      ..capturedAt = now
+      ..capturedAt = capturedAt ?? now
       ..photoPath = photoPath
       ..userNote = userNote
       ..source = source
@@ -90,11 +90,106 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       ..fatPoint = fatPoint
       ..fatMin = (fatPoint * 0.8).round()
       ..fatMax = (fatPoint * 1.4).round()
+      ..planRef = planRef
+      ..planSlotId = planSlotId
+      ..planFollowed = planFollowed
       ..createdAt = now
       ..updatedAt = now;
 
     await isar.writeTxn(() async {
       await isar.meals.put(meal);
+    });
+    ref.invalidateSelf();
+    return meal.id;
+  }
+
+  Future<int> logPlanMeal({
+    required PlanDoc plan,
+    required String slotId,
+    required String variantId,
+    required Map<String, List<String>> selection,
+    required DateTime eatenAt,
+  }) async {
+    final slot = plan.slotById(slotId);
+    if (slot == null) {
+      throw ArgumentError('Plan slot "$slotId" not found in ${plan.ref}');
+    }
+    final variant = slot.variantById(variantId);
+    if (variant == null) {
+      throw ArgumentError('Plan variant "$variantId" not found in $slotId');
+    }
+
+    final normalizedSelection = <String, List<String>>{
+      for (final g in variant.groups)
+        g.id: List<String>.of(selection[g.id] ?? const <String>[]),
+    };
+
+    final totals = computeSelectionTotals(
+      plan: plan,
+      variant: variant,
+      selection: normalizedSelection,
+    );
+    final userNote = buildPlanMealNote(
+      variant: variant,
+      selection: normalizedSelection,
+      slotLabel: slot.label,
+    );
+    final drafts = buildPlanComponentDrafts(
+      plan: plan,
+      variant: variant,
+      selection: normalizedSelection,
+    );
+
+    final now = DateTime.now();
+    final meal = Meal()
+      ..capturedAt = eatenAt
+      ..userNote = userNote
+      ..source = MealSource.plan
+      ..status = MealStatus.done
+      ..kcalPoint = totals.kcal
+      ..kcalMin = totals.kcal
+      ..kcalMax = totals.kcal
+      ..proteinPoint = totals.protein
+      ..proteinMin = totals.protein
+      ..proteinMax = totals.protein
+      ..carbPoint = totals.carb
+      ..carbMin = totals.carb
+      ..carbMax = totals.carb
+      ..fatPoint = totals.fat
+      ..fatMin = totals.fat
+      ..fatMax = totals.fat
+      ..aiRawJson = null
+      ..aiEmoji = slot.emoji
+      ..planRef = plan.ref
+      ..planSlotId = slot.id
+      ..planVariantId = variant.id
+      ..planSelectionJson = jsonEncode(normalizedSelection)
+      ..planFollowed = true
+      ..retryCount = 0
+      ..userEditedKcal = false
+      ..createdAt = now
+      ..updatedAt = now;
+
+    final compObjects = drafts
+        .map(
+          (d) => MealComponent()
+            ..name = d.name
+            ..normalizedTag = d.normalizedTag
+            ..kcalPoint = d.kcalPoint
+            ..grupoAlimentar = d.grupoAlimentar
+            ..metodoPreparo = d.metodoPreparo
+            ..estimatedMassG = d.estimatedMassG,
+        )
+        .toList();
+
+    await isar.writeTxn(() async {
+      await isar.meals.put(meal);
+      if (compObjects.isNotEmpty) {
+        await isar.mealComponents.putAll(compObjects);
+        await meal.components.load();
+        meal.components.addAll(compObjects);
+        await meal.components.save();
+      }
     });
     ref.invalidateSelf();
     return meal.id;
@@ -174,16 +269,30 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     if (meal == null) return;
 
     final ratio = meal.kcalPoint > 0 ? newKcal / meal.kcalPoint : 1.0;
+    final newProtein = (meal.proteinPoint * ratio).round();
+    final newCarb = (meal.carbPoint * ratio).round();
+    final newFat = (meal.fatPoint * ratio).round();
+    final isPlan = meal.source == MealSource.plan;
+
     await isar.writeTxn(() async {
       meal
         ..kcalPoint = newKcal
-        ..kcalMin = (newKcal * 0.82).round()
-        ..kcalMax = (newKcal * 1.38).round()
-        ..proteinPoint = (meal.proteinPoint * ratio).round()
-        ..carbPoint = (meal.carbPoint * ratio).round()
-        ..fatPoint = (meal.fatPoint * ratio).round()
+        ..kcalMin = isPlan ? newKcal : (newKcal * 0.82).round()
+        ..kcalMax = isPlan ? newKcal : (newKcal * 1.38).round()
+        ..proteinPoint = newProtein
+        ..carbPoint = newCarb
+        ..fatPoint = newFat
         ..userEditedKcal = true
         ..updatedAt = DateTime.now();
+      if (isPlan) {
+        meal
+          ..proteinMin = newProtein
+          ..proteinMax = newProtein
+          ..carbMin = newCarb
+          ..carbMax = newCarb
+          ..fatMin = newFat
+          ..fatMax = newFat;
+      }
       await isar.meals.put(meal);
     });
     ref.invalidateSelf();
