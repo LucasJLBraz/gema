@@ -12,8 +12,9 @@ import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 
 class ConfirmMealScreen extends ConsumerStatefulWidget {
-  const ConfirmMealScreen({super.key, required this.mealId});
+  const ConfirmMealScreen({super.key, required this.mealId, this.returnTo});
   final int mealId;
+  final String? returnTo;
 
   @override
   ConsumerState<ConfirmMealScreen> createState() => _ConfirmMealScreenState();
@@ -152,14 +153,14 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
   }
 
   Future<void> _save() async {
-    context.go('/home');
+    context.go(widget.returnTo ?? '/home');
   }
 
   Future<void> _discardAndExit() async {
     await ref
         .read(mealQueueNotifierProvider.notifier)
         .deleteMeal(widget.mealId);
-    if (mounted) context.go('/home');
+    if (mounted) context.go(widget.returnTo ?? '/home');
   }
 
   @override

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gema/core/gemini/gemini_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   group('systemPromptGrounded', () {
@@ -213,11 +217,164 @@ void main() {
 
   group('production cutover', () {
     test(
-      'estimateMeal is wired to the benchmark-validated no_cot_with_scale_reasoning arm',
+      'estimateMeal is wired to gemini-3.5-flash-lite with fallback models and validated prompt/schema',
       () {
-        expect(productionModel, 'gemini-3.1-flash-lite');
+        expect(productionModel, 'gemini-3.5-flash-lite');
+        expect(productionFallbackModels, const [
+          'gemini-3.5-flash-lite',
+          'gemini-flash-lite-latest',
+          'gemini-3.1-flash-lite',
+        ]);
         expect(productionSystemPrompt, systemPromptNoCotWithScaleReasoning);
         expect(productionResponseSchema, responseSchemaWithScaleReasoning);
+      },
+    );
+  });
+
+  group('estimateMeal HTTP transport & 404 fallback', () {
+    String fakeSuccessBody() {
+      final inner = jsonEncode({
+        'raciocinio_volumetrico': '2 ovos',
+        'meal_name': 'Ovos cozidos',
+        'meal_summary': 'Dois ovos cozidos',
+        'meal_emoji': '🥚',
+        'ai_confidence': 'high',
+        'scale_reference_found': false,
+        'scale_reading_used': false,
+        'scale_reading_g': null,
+        'estimates': {
+          'calories_kcal': {'min': 130, 'max': 170, 'point': 146},
+          'macros_g': {
+            'protein': {'min': 11, 'max': 15, 'point': 13},
+            'carbohydrates': {'min': 0, 'max': 2, 'point': 1},
+            'fat': {'min': 8, 'max': 12, 'point': 10},
+          },
+        },
+        'components': [
+          {
+            'name': 'Ovo cozido',
+            'normalized_tag': 'ovo cozido',
+            'grupo_alimentar': 'proteina_animal',
+            'metodo_preparo': 'cozido',
+            'estimated_mass_g': 100,
+            'kcal_point': 146,
+          },
+        ],
+        'clarifying_question': null,
+        'assumptions': <String>[],
+      });
+      return jsonEncode({
+        'candidates': [
+          {
+            'content': {
+              'parts': [
+                {'text': inner},
+              ],
+            },
+          },
+        ],
+      });
+    }
+
+    test(
+      'sends API key via x-goog-api-key header and never in query string',
+      () async {
+        late http.Request captured;
+        final client = MockClient((request) async {
+          captured = request;
+          return http.Response.bytes(
+            utf8.encode(fakeSuccessBody()),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        });
+
+        final result = await estimateMeal(
+          apiKey: 'AQ.secret-test-key',
+          userNote: '2 ovos cozidos',
+          client: client,
+        );
+
+        expect(result.kcalPoint, 146);
+        expect(captured.headers['x-goog-api-key'], 'AQ.secret-test-key');
+        expect(captured.url.queryParameters.containsKey('key'), isFalse);
+        expect(
+          captured.url.toString(),
+          contains('/models/gemini-3.5-flash-lite:generateContent'),
+        );
+      },
+    );
+
+    test('falls back through productionFallbackModels on HTTP 404', () async {
+      final requestedUrls = <String>[];
+      final client = MockClient((request) async {
+        requestedUrls.add(request.url.toString());
+        if (requestedUrls.length < 3) {
+          return http.Response('{"error":{"message":"not found"}}', 404);
+        }
+        return http.Response.bytes(
+          utf8.encode(fakeSuccessBody()),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final result = await estimateMeal(
+        apiKey: 'AQ.test',
+        userNote: '2 ovos cozidos',
+        client: client,
+      );
+
+      expect(result.mealName, 'Ovos cozidos');
+      expect(requestedUrls, hasLength(3));
+      expect(requestedUrls[0], contains('/models/gemini-3.5-flash-lite:'));
+      expect(requestedUrls[1], contains('/models/gemini-flash-lite-latest:'));
+      expect(requestedUrls[2], contains('/models/gemini-3.1-flash-lite:'));
+    });
+
+    test(
+      'throws GeminiApiException when all fallback models return 404',
+      () async {
+        var calls = 0;
+        final client = MockClient((request) async {
+          calls++;
+          return http.Response('not found', 404);
+        });
+
+        await expectLater(
+          estimateMeal(apiKey: 'AQ.test', userNote: 'pão', client: client),
+          throwsA(
+            isA<GeminiApiException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              404,
+            ),
+          ),
+        );
+        expect(calls, productionFallbackModels.length);
+      },
+    );
+
+    test(
+      'does not fall back on non-404 errors (e.g. HTTP 500 or 429)',
+      () async {
+        var calls = 0;
+        final client = MockClient((request) async {
+          calls++;
+          return http.Response('server error', 500);
+        });
+
+        await expectLater(
+          estimateMeal(apiKey: 'AQ.test', userNote: 'pão', client: client),
+          throwsA(
+            isA<GeminiApiException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              500,
+            ),
+          ),
+        );
+        expect(calls, 1);
       },
     );
   });

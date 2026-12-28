@@ -69,6 +69,21 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # Pre-download libisar.so once before parallel test isolates start —
+      # concurrent Isar.initializeIsarCore(download: true) calls overwrite the
+      # shared libisar.so while another isolate has it mmap'd (SIGBUS / -7).
+      - name: Cache Isar core binary
+        uses: actions/cache@v4
+        with:
+          path: libisar.so
+          key: isar-core-linux-${{ hashFiles('pubspec.lock') }}
+
+      - name: Ensure libisar.so is present
+        run: |
+          if [ ! -s libisar.so ]; then
+            flutter test test/widget/meal_provider_test.dart
+          fi
+
       - name: Run tests with coverage
         run: flutter test --coverage
 
@@ -92,6 +107,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -103,7 +121,7 @@ jobs:
         run: flutter pub get
 
       - name: Build debug APK
-        run: flutter build apk --debug
+        run: flutter build apk --debug --target-platform android-arm64
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7

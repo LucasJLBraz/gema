@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/db/database.dart';
@@ -10,7 +11,18 @@ import '../models/product.dart';
 import '../services/open_food_facts_service.dart';
 
 class BarcodeScreen extends ConsumerStatefulWidget {
-  const BarcodeScreen({super.key});
+  const BarcodeScreen({
+    super.key,
+    this.planRef,
+    this.planSlotId,
+    this.eatenAt,
+    this.returnTo,
+  });
+
+  final String? planRef;
+  final String? planSlotId;
+  final DateTime? eatenAt;
+  final String? returnTo;
 
   @override
   ConsumerState<BarcodeScreen> createState() => _BarcodeScreenState();
@@ -187,9 +199,19 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
           proteinPoint: protein,
           carbPoint: carb,
           fatPoint: fat,
+          capturedAt: widget.eatenAt,
+          planRef: widget.planRef,
+          planSlotId: widget.planSlotId,
+          planFollowed: widget.planSlotId != null ? false : null,
         );
 
-    if (context.mounted) Navigator.of(context).pop(true);
+    if (context.mounted) {
+      if (widget.returnTo != null) {
+        context.go(widget.returnTo!);
+      } else {
+        Navigator.of(context).pop(true);
+      }
+    }
   }
 }
 

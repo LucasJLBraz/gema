@@ -2,32 +2,29 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:isar/isar.dart';
 
 import 'package:gema/core/db/database.dart' as db;
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/providers/meal_provider.dart';
 
+import '../helpers/isar_test_helper.dart';
+
 void main() {
   late Directory tempDir;
 
   setUpAll(() async {
-    // CI runners don't have libisar.so at the repo root; download the core
-    // binary there. Locally the repo-root copy is found first, no download.
-    await Isar.initializeIsarCore(download: true);
+    await ensureIsarCoreInitialized();
   });
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('gema_meal_provider_test_');
-    db.isar = await Isar.open([
-      MealSchema,
-      MealComponentSchema,
-    ], directory: tempDir.path);
+    tempDir = await openTestIsar(
+      schemas: [MealSchema, MealComponentSchema],
+      prefix: 'gema_meal_provider_test_',
+    );
   });
 
   tearDown(() async {
-    await db.isar.close(deleteFromDisk: true);
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    await closeTestIsar(tempDir);
   });
 
   test(

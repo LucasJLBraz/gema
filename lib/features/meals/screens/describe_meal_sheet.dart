@@ -8,7 +8,18 @@ import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 
 class DescribeMealSheet extends ConsumerStatefulWidget {
-  const DescribeMealSheet({super.key});
+  const DescribeMealSheet({
+    super.key,
+    this.eatenAt,
+    this.planRef,
+    this.planSlotId,
+    this.returnTo,
+  });
+
+  final DateTime? eatenAt;
+  final String? planRef;
+  final String? planSlotId;
+  final String? returnTo;
 
   @override
   ConsumerState<DescribeMealSheet> createState() => _DescribeMealSheetState();
@@ -73,11 +84,23 @@ class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
           source: MealSource.aiPhoto,
           photoPath: null,
           userNote: text,
+          capturedAt: widget.eatenAt,
+          planRef: widget.planRef,
+          planSlotId: widget.planSlotId,
+          planFollowed: widget.planSlotId != null ? false : null,
         );
 
     if (mounted) {
+      final router = GoRouter.maybeOf(context);
       Navigator.of(context).pop();
-      context.push('/confirm?mealId=$mealId');
+      final uri = Uri(
+        path: '/confirm',
+        queryParameters: {
+          'mealId': '$mealId',
+          if (widget.returnTo != null) 'returnTo': widget.returnTo!,
+        },
+      );
+      router?.push(uri.toString());
     }
   }
 

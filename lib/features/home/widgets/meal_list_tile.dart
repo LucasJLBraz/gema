@@ -92,8 +92,8 @@ class _TileContent extends StatelessWidget {
     final isAiMeal = meal.source == MealSource.aiPhoto;
     final showRange = isDone && isAiMeal && meal.kcalMax > meal.kcalMin;
 
-    // Parse component names from aiRawJson
-    final componentNames = _parseComponentNames(meal.aiRawJson);
+    // Parse component names from aiRawJson, falling back to linked components
+    final componentNames = _parseComponentNames(meal);
     final componentsLine = componentNames.isNotEmpty
         ? componentNames.take(3).join(' · ')
         : null;
@@ -148,7 +148,9 @@ class _TileContent extends StatelessWidget {
                     const SizedBox(width: 8),
                     if (meal.kcalPoint > 0)
                       Text(
-                        '${meal.kcalPoint} kcal',
+                        meal.source == MealSource.plan
+                            ? '~${meal.kcalPoint} kcal'
+                            : '${meal.kcalPoint} kcal',
                         style: GemaTextStyles.label.copyWith(
                           color: primary,
                           fontWeight: FontWeight.w700,
@@ -228,19 +230,27 @@ class _TileContent extends StatelessWidget {
     );
   }
 
-  List<String> _parseComponentNames(String? rawJson) {
-    if (rawJson == null || rawJson.isEmpty) return [];
-    try {
-      final j = jsonDecode(rawJson) as Map<String, dynamic>;
-      final components = j['components'] as List?;
-      if (components == null) return [];
-      return components
-          .map((c) => (c as Map<String, dynamic>)['name'] as String? ?? '')
-          .where((n) => n.isNotEmpty)
-          .toList();
-    } catch (_) {
-      return [];
+  List<String> _parseComponentNames(Meal meal) {
+    final rawJson = meal.aiRawJson;
+    if (rawJson != null && rawJson.isNotEmpty) {
+      try {
+        final j = jsonDecode(rawJson) as Map<String, dynamic>;
+        final components = j['components'] as List?;
+        if (components != null && components.isNotEmpty) {
+          return components
+              .map((c) => (c as Map<String, dynamic>)['name'] as String? ?? '')
+              .where((n) => n.isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
     }
+    if (meal.components.isAttached && meal.components.isEmpty) {
+      meal.components.loadSync();
+    }
+    return meal.components
+        .map((c) => c.name)
+        .where((n) => n.isNotEmpty)
+        .toList();
   }
 
   String _emoji() {
@@ -250,6 +260,7 @@ class _TileContent extends StatelessWidget {
       MealSource.barcode => '📦',
       MealSource.quickAdd => '⚡',
       MealSource.manual => '✏️',
+      MealSource.plan => '📋',
     };
   }
 
@@ -258,6 +269,7 @@ class _TileContent extends StatelessWidget {
     MealSource.barcode => 'Produto escaneado',
     MealSource.quickAdd => 'Quick Add',
     MealSource.manual => 'Manual',
+    MealSource.plan => 'Plano',
   };
 
   (String?, Color, Color) _badge(bool dark) {

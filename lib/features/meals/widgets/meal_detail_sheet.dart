@@ -42,7 +42,7 @@ class MealDetailSheet extends ConsumerWidget {
         ? GemaColors.darkOnErrCont
         : GemaColors.lightOnErrCont;
 
-    // Parse AI summary and components from stored JSON
+    // Parse AI summary and components from stored JSON, falling back to links
     String? aiSummary;
     List<Map<String, dynamic>> components = [];
     if (meal.aiRawJson != null && meal.aiRawJson!.isNotEmpty) {
@@ -55,6 +55,24 @@ class MealDetailSheet extends ConsumerWidget {
           ),
         );
       } catch (_) {}
+    }
+    if (components.isEmpty) {
+      if (meal.components.isAttached && meal.components.isEmpty) {
+        meal.components.loadSync();
+      }
+      if (meal.components.isNotEmpty) {
+        components = meal.components
+            .map(
+              (c) => <String, dynamic>{
+                'name': c.name,
+                'estimated_mass_g': c.estimatedMassG,
+                'kcal_point': c.kcalPoint,
+                'grupo_alimentar': c.grupoAlimentar,
+                'metodo_preparo': c.metodoPreparo,
+              },
+            )
+            .toList();
+      }
     }
 
     return DraggableScrollableSheet(
@@ -140,6 +158,17 @@ class MealDetailSheet extends ConsumerWidget {
 
                 // Macros row
                 _MacroRow(meal: meal, isDark: isDark),
+
+                if (meal.source == MealSource.plan) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Valores estimados pelo plano. Óleo de preparo e temperos não estão incluídos.',
+                    style: GemaTextStyles.micro.copyWith(
+                      color: textSub,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ],
 
                 const SizedBox(height: 16),
 
@@ -258,6 +287,7 @@ class MealDetailSheet extends ConsumerWidget {
     MealSource.barcode => 'Produto escaneado',
     MealSource.quickAdd => 'Quick Add',
     MealSource.manual => 'Manual',
+    MealSource.plan => 'Plano',
   };
 }
 
@@ -268,6 +298,26 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (meal.source == MealSource.plan) {
+      final bg = isDark
+          ? GemaColors.darkPrimaryCont
+          : GemaColors.lightPrimaryCont;
+      final fg = isDark
+          ? GemaColors.darkOnPrimCont
+          : GemaColors.lightOnPrimCont;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          '📋 Plano',
+          style: GemaTextStyles.micro.copyWith(color: fg, letterSpacing: 0),
+        ),
+      );
+    }
+
     final (label, bg, fg) = switch (meal.status) {
       MealStatus.done => (
         meal.aiConfidence == 'high'
@@ -345,7 +395,14 @@ class _MacroRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _cell('${meal.kcalPoint}', 'kcal', primary, textSub),
+          _cell(
+            meal.source == MealSource.plan
+                ? '~${meal.kcalPoint}'
+                : '${meal.kcalPoint}',
+            'kcal',
+            primary,
+            textSub,
+          ),
           _cell('${meal.proteinPoint}g', 'prot', proteinColor, textSub),
           _cell('${meal.carbPoint}g', 'carb', carbColor, textSub),
           _cell('${meal.fatPoint}g', 'gord', fatColor, textSub),

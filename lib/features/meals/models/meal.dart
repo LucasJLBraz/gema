@@ -4,7 +4,7 @@ part 'meal.g.dart';
 
 enum MealStatus { provisional, queued, processing, done, error }
 
-enum MealSource { aiPhoto, barcode, quickAdd, manual }
+enum MealSource { aiPhoto, barcode, quickAdd, manual, plan }
 
 @collection
 class Meal {
@@ -46,6 +46,13 @@ class Meal {
 
   // Tracks if user manually edited kcalPoint (for reconciliation logic in §9.2)
   bool userEditedKcal = false;
+
+  // Meal plan linkage (nullable for backward compatibility with existing records)
+  String? planRef; // "<planId>@<revision>"
+  String? planSlotId;
+  String? planVariantId;
+  String? planSelectionJson; // {"carbo":["pao"],"proteina":["ovos"]}
+  bool? planFollowed; // true = opção do plano; false = comeu outra coisa
 
   late DateTime createdAt;
   late DateTime updatedAt;

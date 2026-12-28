@@ -1,15 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/home/home_screen.dart';
-import '../../features/history/history_screen.dart';
-import '../../features/analytics/analytics_screen.dart';
-
 class MainShell extends StatelessWidget {
   const MainShell({super.key, required this.child});
   final Widget child;
 
-  static const _tabs = ['/home', '/history', '/analytics'];
+  static const _tabs = ['/home', '/plan', '/history', '/analytics'];
 
   int _currentIndex(BuildContext context) {
     final loc = GoRouterState.of(context).matchedLocation;
@@ -20,10 +16,9 @@ class MainShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final idx = _currentIndex(context);
-    const screens = [HomeScreen(), HistoryScreen(), AnalyticsScreen()];
 
     return Scaffold(
-      body: screens[idx],
+      body: child,
       bottomNavigationBar: NavigationBar(
         selectedIndex: idx,
         onDestinationSelected: (i) => context.go(_tabs[i]),
@@ -32,6 +27,11 @@ class MainShell extends StatelessWidget {
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.restaurant_menu_outlined),
+            selectedIcon: Icon(Icons.restaurant_menu),
+            label: 'Plano',
           ),
           NavigationDestination(
             icon: Icon(Icons.list_alt_outlined),

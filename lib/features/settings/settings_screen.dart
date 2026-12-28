@@ -7,6 +7,8 @@ import '../../core/gemini/api_key_storage.dart' as gemini;
 import '../../core/theme/app_theme.dart';
 import '../goals/models/goal.dart';
 import '../goals/providers/goal_provider.dart';
+import '../plan/providers/plan_provider.dart';
+import '../plan/widgets/import_plan_sheet.dart';
 import '../weight/providers/weight_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -451,7 +453,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               obscureText: !_apiKeyVisible,
               decoration: InputDecoration(
                 labelText: 'API Key',
-                hintText: 'AIza...',
+                hintText:
+                    'Cole sua chave do Google AI Studio (ex.: AQ... ou AIza...)',
                 suffixIcon: IconButton(
                   icon: Icon(
                     _apiKeyVisible ? Icons.visibility_off : Icons.visibility,
@@ -468,6 +471,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 color: textSub,
                 letterSpacing: 0,
               ),
+            ),
+            const SizedBox(height: 24),
+
+            _Section(label: 'PLANO ALIMENTAR', textSub: textSub),
+            const SizedBox(height: 12),
+            _MealPlanSettingsCard(
+              surfaceVar: surfaceVar,
+              textSub: textSub,
+              primary: primary,
             ),
             const SizedBox(height: 28),
 
@@ -688,6 +700,65 @@ class _PreviewStat extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MealPlanSettingsCard extends ConsumerWidget {
+  const _MealPlanSettingsCard({
+    required this.surfaceVar,
+    required this.textSub,
+    required this.primary,
+  });
+
+  final Color surfaceVar;
+  final Color textSub;
+  final Color primary;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activePlan = ref.watch(activePlanRecordProvider).valueOrNull;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surfaceVar,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Text('📋', style: TextStyle(fontSize: 22)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  activePlan != null
+                      ? activePlan.name
+                      : 'Nenhum plano importado',
+                  style: GemaTextStyles.label,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  activePlan != null
+                      ? 'Revisão ${activePlan.revision}'
+                      : 'Importe o JSON do seu nutricionista',
+                  style: GemaTextStyles.micro.copyWith(
+                    color: textSub,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => showImportPlanSheet(context),
+            style: TextButton.styleFrom(foregroundColor: primary),
+            child: const Text('Importar'),
+          ),
+        ],
+      ),
     );
   }
 }
