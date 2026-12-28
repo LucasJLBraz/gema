@@ -5,6 +5,7 @@ import '../../features/gamification/models/xp_event.dart';
 import '../../features/goals/models/goal.dart';
 import '../../features/meals/models/meal.dart';
 import '../../features/plan/models/meal_plan.dart';
+import '../../features/plan/models/shopping_list.dart';
 import '../../features/products/models/product.dart';
 import '../../features/summary/models/daily_summary.dart';
 import '../../features/water/models/water_log.dart';
@@ -20,6 +21,7 @@ const gemaSchemas = <CollectionSchema<dynamic>>[
   ProductSchema,
   WaterLogSchema,
   MealPlanSchema,
+  ShoppingListSchema,
 ];
 
 late Isar isar;
