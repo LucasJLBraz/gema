@@ -45,6 +45,12 @@ android {
             // Not Play Store-ready: signed with the shared debug keystore above,
             // which is fine for sideloading to yourself/friends.
             signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
