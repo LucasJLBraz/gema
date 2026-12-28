@@ -45,7 +45,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          recurringMealSuggestionsProvider.overrideWith((ref) async => suggestions),
+          recurringMealSuggestionsProvider.overrideWith(
+            (ref) async => suggestions,
+          ),
           mealQueueNotifierProvider.overrideWith(() => fakeNotifier),
         ],
         child: const MaterialApp(

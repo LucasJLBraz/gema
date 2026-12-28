@@ -66,15 +66,16 @@ void main() {
     expect(find.textContaining('café com leite e pão'), findsOneWidget);
   });
 
-  testWidgets('Quick Add sheet shows nothing extra when there are no suggestions', (
-    tester,
-  ) async {
-    await _pumpHome(tester, suggestions: const []);
+  testWidgets(
+    'Quick Add sheet shows nothing extra when there are no suggestions',
+    (tester) async {
+      await _pumpHome(tester, suggestions: const []);
 
-    await tester.tap(find.text('⚡ Quick Add'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('⚡ Quick Add'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(RecurringMealSuggestions), findsOneWidget);
-    expect(find.text('Refeições recentes parecidas'), findsNothing);
-  });
+      expect(find.byType(RecurringMealSuggestions), findsOneWidget);
+      expect(find.text('Refeições recentes parecidas'), findsNothing);
+    },
+  );
 }

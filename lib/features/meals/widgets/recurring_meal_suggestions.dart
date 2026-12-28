@@ -30,9 +30,7 @@ class RecurringMealSuggestions extends ConsumerWidget {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Não foi possível duplicar a refeição'),
-        ),
+        const SnackBar(content: Text('Não foi possível duplicar a refeição')),
       );
     }
   }
