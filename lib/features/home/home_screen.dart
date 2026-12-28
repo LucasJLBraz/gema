@@ -8,11 +8,12 @@ import '../goals/providers/goal_provider.dart';
 import '../meals/models/meal.dart';
 import '../meals/providers/meal_provider.dart';
 import '../meals/screens/describe_meal_sheet.dart';
-import '../meals/widgets/recurring_meal_suggestions.dart';
+import '../meals/widgets/quick_add_sheet.dart';
 import '../water/providers/water_provider.dart';
 import 'widgets/calorie_ring.dart';
 import 'widgets/macro_bars.dart';
 import 'widgets/meal_list_tile.dart';
+import 'widgets/next_meal_plan_card.dart';
 import 'widgets/water_strip.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -169,6 +170,9 @@ class HomeScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
+
+                    // Next meal from active plan (renders nothing without plan)
+                    const NextMealPlanCard(),
 
                     // Remaining + XP row
                     Padding(
@@ -343,14 +347,7 @@ class _ActionButtons extends StatelessWidget {
   }
 
   void _showQuickAdd(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => const _QuickAddSheet(),
-    );
+    showQuickAddSheet(context);
   }
 
   void _showDescribe(BuildContext context) {
@@ -361,86 +358,6 @@ class _ActionButtons extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => const DescribeMealSheet(),
-    );
-  }
-}
-
-class _QuickAddSheet extends ConsumerStatefulWidget {
-  const _QuickAddSheet();
-
-  @override
-  ConsumerState<_QuickAddSheet> createState() => _QuickAddSheetState();
-}
-
-class _QuickAddSheetState extends ConsumerState<_QuickAddSheet> {
-  final _kcalCtrl = TextEditingController();
-  final _noteCtrl = TextEditingController();
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    _kcalCtrl.dispose();
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final kcal = int.tryParse(_kcalCtrl.text) ?? 0;
-    if (kcal <= 0) return;
-    setState(() => _saving = true);
-    await ref
-        .read(mealQueueNotifierProvider.notifier)
-        .createMeal(
-          source: MealSource.quickAdd,
-          userNote: _noteCtrl.text,
-          kcalPoint: kcal,
-        );
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        24,
-        24,
-        MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Quick Add', style: Theme.of(context).textTheme.headlineMedium),
-          const SizedBox(height: 20),
-          const RecurringMealSuggestions(),
-          TextField(
-            controller: _kcalCtrl,
-            keyboardType: TextInputType.number,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Calorias (kcal)',
-              hintText: '500',
-            ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _noteCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Descrição (opcional)',
-              hintText: 'Ex: arroz com frango',
-            ),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _save,
-              child: const Text('Adicionar'),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

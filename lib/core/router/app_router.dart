@@ -1,17 +1,27 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../features/analytics/analytics_screen.dart';
+import '../../features/history/history_screen.dart';
+import '../../features/home/home_screen.dart';
 import '../../features/meals/screens/capture_screen.dart';
 import '../../features/meals/screens/confirm_meal_screen.dart';
-import '../../features/onboarding/screens/onboarding_screen.dart';
 import '../../features/onboarding/screens/onboarding_guard.dart';
+import '../../features/onboarding/screens/onboarding_screen.dart';
+import '../../features/plan/screens/plan_screen.dart';
 import '../../features/products/screens/barcode_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../shell/main_shell.dart';
 
 part 'app_router.g.dart';
+
+DateTime? _parseEatenAt(String? rawMs) {
+  if (rawMs == null || rawMs.isEmpty) return null;
+  final ms = int.tryParse(rawMs);
+  if (ms == null) return null;
+  return DateTime.fromMillisecondsSinceEpoch(ms);
+}
 
 @riverpod
 GoRouter router(Ref ref) {
@@ -30,23 +40,51 @@ GoRouter router(Ref ref) {
       ShellRoute(
         builder: (_, _, child) => MainShell(child: child),
         routes: [
-          GoRoute(path: '/home', builder: (_, _) => const SizedBox.shrink()),
-          GoRoute(path: '/history', builder: (_, _) => const SizedBox.shrink()),
+          GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+          GoRoute(
+            path: '/plan',
+            builder: (_, state) =>
+                PlanScreen(initialSlotId: state.uri.queryParameters['slot']),
+          ),
+          GoRoute(path: '/history', builder: (_, _) => const HistoryScreen()),
           GoRoute(
             path: '/analytics',
-            builder: (_, _) => const SizedBox.shrink(),
+            builder: (_, _) => const AnalyticsScreen(),
           ),
         ],
       ),
-      GoRoute(path: '/capture', builder: (_, _) => const CaptureScreen()),
+      GoRoute(
+        path: '/capture',
+        builder: (_, state) {
+          final qp = state.uri.queryParameters;
+          return CaptureScreen(
+            planRef: qp['planRef'],
+            planSlotId: qp['planSlotId'],
+            eatenAt: _parseEatenAt(qp['eatenAtMs']),
+            returnTo: qp['returnTo'],
+          );
+        },
+      ),
       GoRoute(
         path: '/confirm',
         builder: (_, state) {
-          final mealId = int.parse(state.uri.queryParameters['mealId'] ?? '0');
-          return ConfirmMealScreen(mealId: mealId);
+          final qp = state.uri.queryParameters;
+          final mealId = int.parse(qp['mealId'] ?? '0');
+          return ConfirmMealScreen(mealId: mealId, returnTo: qp['returnTo']);
         },
       ),
-      GoRoute(path: '/barcode', builder: (_, _) => const BarcodeScreen()),
+      GoRoute(
+        path: '/barcode',
+        builder: (_, state) {
+          final qp = state.uri.queryParameters;
+          return BarcodeScreen(
+            planRef: qp['planRef'],
+            planSlotId: qp['planSlotId'],
+            eatenAt: _parseEatenAt(qp['eatenAtMs']),
+            returnTo: qp['returnTo'],
+          );
+        },
+      ),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
     ],
   );
