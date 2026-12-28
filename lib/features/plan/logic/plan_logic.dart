@@ -1,0 +1,421 @@
+import 'dart:convert';
+
+import '../../../core/utils/text_normalization.dart';
+import '../../meals/models/meal.dart';
+import '../models/meal_plan.dart';
+
+class PlanTotals {
+  const PlanTotals({
+    required this.kcal,
+    required this.protein,
+    required this.carb,
+    required this.fat,
+  });
+
+  static const zero = PlanTotals(kcal: 0, protein: 0, carb: 0, fat: 0);
+
+  final int kcal;
+  final int protein;
+  final int carb;
+  final int fat;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlanTotals &&
+          kcal == other.kcal &&
+          protein == other.protein &&
+          carb == other.carb &&
+          fat == other.fat;
+
+  @override
+  int get hashCode => Object.hash(kcal, protein, carb, fat);
+}
+
+class PlanSelection {
+  const PlanSelection({required this.variantId, required this.groups});
+
+  final String variantId;
+  final Map<String, List<String>> groups;
+
+  bool get hasAnySelection => groups.values.any((list) => list.isNotEmpty);
+}
+
+enum PlanSlotStatus { logged, now, upcoming, unlogged }
+
+class ResolvedSlotState {
+  const ResolvedSlotState({
+    required this.slot,
+    required this.status,
+    required this.loggedMeals,
+    required this.initialSelection,
+    required this.totals,
+  });
+
+  final PlanSlot slot;
+  final PlanSlotStatus status;
+  final List<Meal> loggedMeals;
+  final PlanSelection initialSelection;
+  final PlanTotals totals;
+
+  bool get isLogged => loggedMeals.isNotEmpty;
+}
+
+class PlanComponentDraft {
+  const PlanComponentDraft({
+    required this.name,
+    required this.normalizedTag,
+    required this.kcalPoint,
+    required this.grupoAlimentar,
+    required this.metodoPreparo,
+    required this.estimatedMassG,
+  });
+
+  final String name;
+  final String normalizedTag;
+  final int kcalPoint;
+  final String grupoAlimentar;
+  final String metodoPreparo;
+  final int estimatedMassG;
+}
+
+/// Sums kcal and macros in double (`grams * per_100g / 100`) across all
+/// selected option items and rounds only at the end.
+PlanTotals computeSelectionTotals({
+  required PlanDoc plan,
+  required PlanVariant variant,
+  required Map<String, List<String>> selection,
+}) {
+  var kcal = 0.0;
+  var protein = 0.0;
+  var carb = 0.0;
+  var fat = 0.0;
+
+  for (final group in variant.groups) {
+    final optionIds = selection[group.id] ?? const <String>[];
+    for (final optionId in optionIds) {
+      final option = group.optionById(optionId);
+      if (option == null) continue;
+      for (final item in option.items) {
+        final food = plan.foods[item.foodId];
+        if (food == null) continue;
+        final factor = item.grams / 100.0;
+        kcal += food.per100g.kcal * factor;
+        protein += food.per100g.proteinG * factor;
+        carb += food.per100g.carbG * factor;
+        fat += food.per100g.fatG * factor;
+      }
+    }
+  }
+
+  return PlanTotals(
+    kcal: kcal.round(),
+    protein: protein.round(),
+    carb: carb.round(),
+    fat: fat.round(),
+  );
+}
+
+PlanTotals computeOptionTotals({
+  required PlanDoc plan,
+  required PlanOption option,
+}) {
+  var kcal = 0.0;
+  var protein = 0.0;
+  var carb = 0.0;
+  var fat = 0.0;
+
+  for (final item in option.items) {
+    final food = plan.foods[item.foodId];
+    if (food == null) continue;
+    final factor = item.grams / 100.0;
+    kcal += food.per100g.kcal * factor;
+    protein += food.per100g.proteinG * factor;
+    carb += food.per100g.carbG * factor;
+    fat += food.per100g.fatG * factor;
+  }
+
+  return PlanTotals(
+    kcal: kcal.round(),
+    protein: protein.round(),
+    carb: carb.round(),
+    fat: fat.round(),
+  );
+}
+
+/// Computes the slot's status at local wall-clock time [now].
+///
+/// Window for slot `i`: `[slot_i - 30 min, slot_{i+1} - 30 min)`,
+/// and for the last slot: `[slot_last - 30 min, next midnight)`.
+PlanSlotStatus computeSlotStatus({
+  required List<PlanSlot> slots,
+  required int slotIndex,
+  required DateTime now,
+  required bool isLogged,
+}) {
+  if (isLogged) return PlanSlotStatus.logged;
+
+  final slot = slots[slotIndex];
+  final slotTime = DateTime(
+    now.year,
+    now.month,
+    now.day,
+    slot.hour,
+    slot.minute,
+  );
+  final windowStart = slotTime.subtract(const Duration(minutes: 30));
+
+  final DateTime windowEnd;
+  if (slotIndex + 1 < slots.length) {
+    final nextSlot = slots[slotIndex + 1];
+    final nextSlotTime = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      nextSlot.hour,
+      nextSlot.minute,
+    );
+    windowEnd = nextSlotTime.subtract(const Duration(minutes: 30));
+  } else {
+    windowEnd = DateTime(now.year, now.month, now.day + 1);
+  }
+
+  if (now.isBefore(windowStart)) return PlanSlotStatus.upcoming;
+  if (now.isBefore(windowEnd)) return PlanSlotStatus.now;
+  return PlanSlotStatus.unlogged;
+}
+
+/// Picks the highlight slot for the Home card: the "now" slot if any,
+/// otherwise the first "upcoming" slot, or `null` when today's plan is done.
+ResolvedSlotState? pickHomeHighlightSlot(List<ResolvedSlotState> slots) {
+  for (final s in slots) {
+    if (s.status == PlanSlotStatus.now) return s;
+  }
+  for (final s in slots) {
+    if (s.status == PlanSlotStatus.upcoming) return s;
+  }
+  return null;
+}
+
+PlanSelection defaultSelectionForVariant(PlanVariant variant) {
+  return PlanSelection(
+    variantId: variant.id,
+    groups: {
+      for (final g in variant.groups) g.id: List<String>.of(g.defaultOptionIds),
+    },
+  );
+}
+
+/// Resolves the initial selection for [slot] based on the most recent
+/// `planFollowed == true` meal (ordered by `capturedAt DESC, id DESC`),
+/// validated group by group against the active plan.
+PlanSelection resolveInitialSelection({
+  required PlanSlot slot,
+  required List<Meal> historicalMeals,
+}) {
+  final candidates =
+      historicalMeals
+          .where(
+            (m) =>
+                m.planSlotId == slot.id &&
+                m.planFollowed == true &&
+                m.status != MealStatus.error &&
+                m.planVariantId != null &&
+                m.planSelectionJson != null,
+          )
+          .toList()
+        ..sort((a, b) {
+          final cmp = b.capturedAt.compareTo(a.capturedAt);
+          if (cmp != 0) return cmp;
+          return b.id.compareTo(a.id);
+        });
+
+  if (candidates.isEmpty) {
+    return defaultSelectionForVariant(slot.variants.first);
+  }
+
+  final latest = candidates.first;
+  final variant = slot.variantById(latest.planVariantId!);
+  if (variant == null) {
+    return defaultSelectionForVariant(slot.variants.first);
+  }
+
+  Map<String, dynamic> rawMap;
+  try {
+    final decoded = jsonDecode(latest.planSelectionJson!);
+    if (decoded is! Map<String, dynamic>) {
+      return defaultSelectionForVariant(slot.variants.first);
+    }
+    rawMap = decoded;
+  } catch (_) {
+    return defaultSelectionForVariant(slot.variants.first);
+  }
+
+  final resolvedGroups = <String, List<String>>{};
+  for (final group in variant.groups) {
+    final rawSaved = rawMap[group.id];
+    if (rawSaved is! List) {
+      resolvedGroups[group.id] = List<String>.of(group.defaultOptionIds);
+      continue;
+    }
+
+    final savedIds = rawSaved.whereType<String>().toList();
+    final validIds = <String>[];
+    var hadRemovedOption = false;
+    for (final id in savedIds) {
+      if (group.optionById(id) != null) {
+        if (!validIds.contains(id) && validIds.length < group.max) {
+          validIds.add(id);
+        }
+      } else {
+        hadRemovedOption = true;
+      }
+    }
+
+    // Group with min: 1 saved empty ([] via "Não comi este item") or any
+    // removed option falls back to the JSON default for that group only.
+    if (hadRemovedOption || (group.min >= 1 && validIds.isEmpty)) {
+      resolvedGroups[group.id] = List<String>.of(group.defaultOptionIds);
+    } else {
+      resolvedGroups[group.id] = validIds;
+    }
+  }
+
+  return PlanSelection(variantId: variant.id, groups: resolvedGroups);
+}
+
+List<PlanOption> selectedOptionsForVariant({
+  required PlanVariant variant,
+  required Map<String, List<String>> selection,
+}) {
+  final selected = <PlanOption>[];
+  for (final group in variant.groups) {
+    final ids = selection[group.id] ?? const <String>[];
+    for (final id in ids) {
+      final option = group.optionById(id);
+      if (option != null) selected.add(option);
+    }
+  }
+  return selected;
+}
+
+/// Builds a concise title (`userNote`) with up to 2 main option labels joined
+/// by `" + "`, falling back to [slotLabel] if nothing was selected.
+String buildPlanMealNote({
+  required PlanVariant variant,
+  required Map<String, List<String>> selection,
+  required String slotLabel,
+}) {
+  final options = selectedOptionsForVariant(
+    variant: variant,
+    selection: selection,
+  );
+  if (options.isEmpty) return slotLabel;
+  return options.take(2).map((o) => o.label).join(' + ');
+}
+
+/// Builds the list of `MealComponent` drafts (one per item in every selected
+/// option) with `normalizedTag` computed via [normalizeText].
+List<PlanComponentDraft> buildPlanComponentDrafts({
+  required PlanDoc plan,
+  required PlanVariant variant,
+  required Map<String, List<String>> selection,
+}) {
+  final drafts = <PlanComponentDraft>[];
+  final options = selectedOptionsForVariant(
+    variant: variant,
+    selection: selection,
+  );
+
+  for (final option in options) {
+    for (final item in option.items) {
+      final food = plan.foods[item.foodId];
+      if (food == null) continue;
+      final kcal = (item.grams * food.per100g.kcal / 100.0).round();
+      drafts.add(
+        PlanComponentDraft(
+          name: food.name,
+          normalizedTag: normalizeText(food.name),
+          kcalPoint: kcal,
+          grupoAlimentar: food.foodGroup,
+          metodoPreparo: food.prep,
+          estimatedMassG: item.grams.round(),
+        ),
+      );
+    }
+  }
+
+  return drafts;
+}
+
+/// Computes the day's total estimated plan kcal across all slots using their
+/// resolved selections, summing in double and rounding at the end.
+int computeDayPlanKcal({
+  required PlanDoc plan,
+  required List<ResolvedSlotState> slots,
+}) {
+  var totalKcal = 0.0;
+  for (final resolved in slots) {
+    final variant =
+        resolved.slot.variantById(resolved.initialSelection.variantId) ??
+        resolved.slot.variants.first;
+    for (final group in variant.groups) {
+      final optionIds =
+          resolved.initialSelection.groups[group.id] ?? const <String>[];
+      for (final optionId in optionIds) {
+        final option = group.optionById(optionId);
+        if (option == null) continue;
+        for (final item in option.items) {
+          final food = plan.foods[item.foodId];
+          if (food == null) continue;
+          totalKcal += food.per100g.kcal * item.grams / 100.0;
+        }
+      }
+    }
+  }
+  return totalKcal.round();
+}
+
+/// Resolves all slots for [plan] on the day of [now], given [todayMeals]
+/// (already filtered to today and non-error) and [historicalMeals].
+List<ResolvedSlotState> resolveDaySlots({
+  required PlanDoc plan,
+  required DateTime now,
+  required List<Meal> todayMeals,
+  required List<Meal> historicalMeals,
+}) {
+  final result = <ResolvedSlotState>[];
+  for (var i = 0; i < plan.slots.length; i++) {
+    final slot = plan.slots[i];
+    final slotLoggedToday = todayMeals
+        .where((m) => m.planSlotId == slot.id && m.status != MealStatus.error)
+        .toList();
+    final status = computeSlotStatus(
+      slots: plan.slots,
+      slotIndex: i,
+      now: now,
+      isLogged: slotLoggedToday.isNotEmpty,
+    );
+    final selection = resolveInitialSelection(
+      slot: slot,
+      historicalMeals: historicalMeals,
+    );
+    final variant =
+        slot.variantById(selection.variantId) ?? slot.variants.first;
+    final totals = computeSelectionTotals(
+      plan: plan,
+      variant: variant,
+      selection: selection.groups,
+    );
+    result.add(
+      ResolvedSlotState(
+        slot: slot,
+        status: status,
+        loggedMeals: List.unmodifiable(slotLoggedToday),
+        initialSelection: selection,
+        totals: totals,
+      ),
+    );
+  }
+  return List.unmodifiable(result);
+}

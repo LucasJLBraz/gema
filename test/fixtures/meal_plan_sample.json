@@ -1,0 +1,66 @@
+{
+  "format": "gema.meal_plan",
+  "schema_version": 1,
+  "plan_id": "exemplo",
+  "revision": 1,
+  "name": "Plano de exemplo",
+  "foods": {
+    "pao": {
+      "name": "Pão francês", "food_group": "graos_cereais", "prep": "assado",
+      "per_100g": {"kcal": 300, "protein_g": 8, "carb_g": 58, "fat_g": 3},
+      "source": "exemplo",
+      "purchase": {"aisle": "padaria", "unit": "unidade", "grams_per_unit": 50, "raw_factor": 1}
+    },
+    "ovo": {
+      "name": "Ovo", "food_group": "proteina_animal", "prep": "cozido",
+      "per_100g": {"kcal": 146, "protein_g": 13, "carb_g": 1, "fat_g": 10},
+      "source": "exemplo",
+      "purchase": {"aisle": "laticinios", "unit": "unidade", "grams_per_unit": 50, "raw_factor": 1}
+    },
+    "frango": {
+      "name": "Frango", "food_group": "proteina_animal", "prep": "grelhado",
+      "per_100g": {"kcal": 160, "protein_g": 32, "carb_g": 0, "fat_g": 2.5},
+      "source": "exemplo",
+      "purchase": {"aisle": "acougue", "unit": null, "grams_per_unit": null, "raw_factor": 1.5}
+    },
+    "salada": {
+      "name": "Folhas", "food_group": "vegetal", "prep": "cru",
+      "per_100g": {"kcal": 15, "protein_g": 1, "carb_g": 3, "fat_g": 0},
+      "source": "exemplo",
+      "purchase": {"aisle": "hortifruti", "unit": null, "grams_per_unit": null, "raw_factor": 1, "ad_libitum": true}
+    }
+  },
+  "slots": [
+    {
+      "id": "cafe", "label": "Café da manhã", "time": "08:00", "emoji": "☕", "notes": [],
+      "variants": [{"id": "padrao", "label": "Padrão", "groups": [
+        {"id": "carbo", "label": "Carboidrato", "min": 1, "max": 1, "default": ["pao"], "options": [
+          {"id": "pao", "label": "Pão francês", "measure": "1 unidade (50 g)", "items": [{"food": "pao", "grams": 50}]}
+        ]},
+        {"id": "proteina", "label": "Proteína", "min": 1, "max": 1, "default": ["ovos"], "options": [
+          {"id": "ovos", "label": "Ovos", "measure": "2 ovos (100 g)", "items": [{"food": "ovo", "grams": 100}]},
+          {"id": "frango", "label": "Frango", "measure": "2 colheres (30 g)", "items": [{"food": "frango", "grams": 30}]}
+        ]}
+      ]}]
+    },
+    {
+      "id": "jantar", "label": "Jantar", "time": "18:00", "emoji": "🍽️", "notes": [],
+      "variants": [
+        {"id": "prato", "label": "Prato", "groups": [
+          {"id": "carne", "label": "Carne", "min": 1, "max": 1, "default": ["frango"], "options": [
+            {"id": "frango", "label": "Frango", "measure": "120 g", "items": [{"food": "frango", "grams": 120}]}
+          ]},
+          {"id": "salada", "label": "Salada", "min": 1, "max": 1, "default": ["salada"], "options": [
+            {"id": "salada", "label": "Folhas", "measure": "à vontade", "grams_estimated": true, "items": [{"food": "salada", "grams": 80}]}
+          ]}
+        ]},
+        {"id": "lanche", "label": "Lanche", "groups": [
+          {"id": "carbo", "label": "Carboidrato", "min": 1, "max": 1, "default": ["pao"], "options": [
+            {"id": "pao", "label": "Pão francês", "measure": "1 unidade (50 g)", "items": [{"food": "pao", "grams": 50}]}
+          ]}
+        ]}
+      ]
+    }
+  ],
+  "guidelines": [{"title": "Água", "items": ["Beber ao longo do dia."]}]
+}
