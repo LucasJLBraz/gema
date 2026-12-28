@@ -85,41 +85,37 @@ void main() {
     },
   );
 
-  testWidgets(
-    'tapping the AI Studio link on step 4 opens the URL externally',
-    (tester) async {
-      final fakeLauncher = _FakeUrlLauncher();
-      UrlLauncherPlatform.instance = fakeLauncher;
+  testWidgets('tapping the AI Studio link on step 4 opens the URL externally', (
+    tester,
+  ) async {
+    final fakeLauncher = _FakeUrlLauncher();
+    UrlLauncherPlatform.instance = fakeLauncher;
 
-      await pumpOnboarding(tester);
+    await pumpOnboarding(tester);
 
-      // Advance to step 3 (index), the API key / config step.
-      await tester.enterText(
-        find.byKey(const Key('onboarding-weight-field')),
-        '80',
-      );
-      await tester.enterText(
-        find.byKey(const Key('onboarding-height-field')),
-        '178',
-      );
-      await tester.enterText(
-        find.byKey(const Key('onboarding-age-field')),
-        '30',
-      );
-      await tester.pump();
-      await tester.tap(find.byType(ElevatedButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(ElevatedButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(ElevatedButton));
-      await tester.pumpAndSettle();
+    // Advance to step 3 (index), the API key / config step.
+    await tester.enterText(
+      find.byKey(const Key('onboarding-weight-field')),
+      '80',
+    );
+    await tester.enterText(
+      find.byKey(const Key('onboarding-height-field')),
+      '178',
+    );
+    await tester.enterText(find.byKey(const Key('onboarding-age-field')), '30');
+    await tester.pump();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('onboarding-aistudio-link')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('onboarding-aistudio-link')));
+    await tester.pumpAndSettle();
 
-      expect(fakeLauncher.launchedUrl, 'https://aistudio.google.com');
-    },
-  );
+    expect(fakeLauncher.launchedUrl, 'https://aistudio.google.com');
+  });
 
   testWidgets(
     'step 4 shows the current API-key format and rate limits, not the stale ones',
