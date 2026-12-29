@@ -134,14 +134,53 @@ class _FakeReminderSettingsNotifier extends ReminderSettingsNotifier {
   }
 
   @override
-  Future<void> setPlanLeadMinutes(int leadMinutes) async {
+  Future<void> setPlanLeadMinutesList(List<int> leads) async {
+    if (leads.isEmpty) return;
+    final sorted = leads.toList()..sort();
     _store.updatePlan(
       PlanReminderConfig(
         masterEnabled: _store.planConfig.masterEnabled,
-        leadMinutes: leadMinutes,
+        leadMinutes: sorted.first,
+        leadMinutesList: sorted,
         slotEnabled: _store.planConfig.slotEnabled,
+        slotTimes: _store.planConfig.slotTimes,
       ),
     );
+  }
+
+  @override
+  Future<void> setSlotTime(String slotId, int? minutes) async {
+    final times = Map<String, int>.of(_store.planConfig.slotTimes);
+    if (minutes == null) {
+      times.remove(slotId);
+    } else {
+      times[slotId] = minutes;
+    }
+    _store.updatePlan(
+      PlanReminderConfig(
+        masterEnabled: _store.planConfig.masterEnabled,
+        leadMinutes: _store.planConfig.leadMinutes,
+        slotEnabled: _store.planConfig.slotEnabled,
+        slotTimes: times,
+      ),
+    );
+  }
+
+  @override
+  Future<void> setWaterBeforeMeals(bool beforeMeals) async {
+    _store.updateWater(
+      _cloneWater(_store.waterSetting)..beforeMeals = beforeMeals,
+    );
+  }
+
+  @override
+  Future<void> setWaterDailyGoalMl(int ml) async {
+    _store.updateWater(_cloneWater(_store.waterSetting)..dailyGoalMl = ml);
+  }
+
+  @override
+  Future<void> setWaterBottleMl(int? ml) async {
+    _store.updateWater(_cloneWater(_store.waterSetting)..bottleMl = ml);
   }
 
   @override
@@ -203,7 +242,12 @@ class _FakeReminderSettingsNotifier extends ReminderSettingsNotifier {
         ..startMinute = s.startMinute
         ..endHour = s.endHour
         ..endMinute = s.endMinute
-        ..dailyGoalMl = s.dailyGoalMl;
+        ..dailyGoalMl = s.dailyGoalMl
+        ..beforeMeals = s.beforeMeals
+        ..mealLeadMinutes = s.mealLeadMinutes
+        ..mealMl = s.mealMl
+        ..wakeMinutes = s.wakeMinutes
+        ..bottleMl = s.bottleMl;
 }
 
 class _FakeOnboardingGuard extends OnboardingGuard {
@@ -236,6 +280,7 @@ void main() {
     required NotificationService service,
     required _FakeReminderStore store,
     MealPlan? activePlan,
+    Brightness brightness = Brightness.light,
   }) {
     final fixedNow = DateTime(2026, 12, 28, 7, 0);
     return ProviderScope(
@@ -251,8 +296,9 @@ void main() {
           () => _FakeReminderSettingsNotifier(store),
         ),
       ],
-      child: const MaterialApp(
-        home: Scaffold(
+      child: MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: const Scaffold(
           body: SingleChildScrollView(
             padding: EdgeInsets.all(16),
             child: RemindersSettingsSection(
@@ -374,10 +420,10 @@ void main() {
       // 2. Select 15 min lead time
       await tester.tap(find.byKey(const Key('plan-lead-15')));
       await tester.pumpAndSettle();
-      expect(store.planConfig.leadMinutes, 15);
+      expect(store.planConfig.leads, [0, 15]);
       expect(
         tester
-            .widget<ChoiceChip>(find.byKey(const Key('plan-lead-15')))
+            .widget<FilterChip>(find.byKey(const Key('plan-lead-15')))
             .selected,
         isTrue,
       );
@@ -408,6 +454,126 @@ void main() {
       expect(store.syncCalls, 5);
     },
   );
+
+  testWidgets(
+    'goal and bottle are editable with reminders off, any size in range',
+    (tester) async {
+      final store = _FakeReminderStore();
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        buildSection(
+          service: NotificationService(
+            adapter: _WidgetFakeNotificationAdapter(),
+          ),
+          store: store,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('water-bottle')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const Key('ml-dialog-field'));
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+
+      await tester.enterText(field, '3001');
+      await tester.tap(find.text('Salvar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Use um valor de 100 a 3000 ml.'), findsOneWidget);
+
+      await tester.enterText(field, '2137');
+      await tester.tap(find.text('Salvar'));
+      await tester.pumpAndSettle();
+      expect(store.waterSetting.bottleMl, 2137);
+
+      await tester.tap(find.byKey(const Key('water-goal')));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '3200');
+      await tester.tap(find.text('Salvar'));
+      await tester.pumpAndSettle();
+      expect(store.waterSetting.dailyGoalMl, 3200);
+    },
+  );
+
+  testWidgets('a meal time changes with reminders off and can be reverted', (
+    tester,
+  ) async {
+    final store = _FakeReminderStore()
+      ..planConfig = const PlanReminderConfig(
+        masterEnabled: false,
+        leadMinutes: 0,
+        slotEnabled: {},
+        slotTimes: {'cafe': 9 * 60 + 30},
+      );
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      buildSection(
+        service: NotificationService(adapter: _WidgetFakeNotificationAdapter()),
+        store: store,
+        activePlan: _samplePlanRecord(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('09:30'), findsOneWidget);
+    expect(find.text('Voltar às 08:00'), findsOneWidget);
+    expect(find.byKey(const Key('plan-slot-switch-cafe')), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const Key('slot-time-cafe'))).height,
+      greaterThanOrEqualTo(48),
+    );
+
+    await tester.tap(find.byKey(const Key('slot-time-reset-cafe')));
+    await tester.pumpAndSettle();
+    expect(store.planConfig.slotTimes, isEmpty);
+    expect(find.text('08:00'), findsOneWidget);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('water and plan settings fit 360 dp at 1.3 ($brightness)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+      final store = _FakeReminderStore()
+        ..planConfig = const PlanReminderConfig(
+          masterEnabled: true,
+          leadMinutes: 0,
+          slotEnabled: {},
+          slotTimes: {'cafe': 9 * 60},
+        )
+        ..waterSetting = (WaterReminderSetting()
+          ..enabled = true
+          ..beforeMeals = true
+          ..bottleMl = 2137
+          ..wakeMinutes = 7 * 60);
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        buildSection(
+          service: NotificationService(
+            adapter: _WidgetFakeNotificationAdapter(),
+          ),
+          store: store,
+          activePlan: _samplePlanRecord(),
+          brightness: brightness,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Antes das refeições'), findsOneWidget);
+      expect(find.text('1 garrafa (2.137 ml)'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Intervalo fixo'));
+      await tester.tap(find.text('Intervalo fixo'));
+      await tester.pumpAndSettle();
+      expect(store.waterSetting.beforeMeals, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'GoRouter honors pending notification deep-link only after OnboardingGuard passes',

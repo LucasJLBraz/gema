@@ -300,6 +300,85 @@ void main() {
       expect(joined, contains('dailyGoalMl'));
     });
 
+    test('reads the new reminder fields and accepts backups without them', () {
+      Map<String, dynamic> water(Map<String, dynamic> extra) => {
+        'id': 1,
+        'enabled': true,
+        'intervalMinutes': 120,
+        'startHour': 9,
+        'startMinute': 0,
+        'endHour': 21,
+        'endMinute': 0,
+        'dailyGoalMl': 2500,
+        ...extra,
+      };
+      BackupParseResult parse(
+        Map<String, dynamic> plan,
+        Map<String, dynamic> extra,
+      ) {
+        final map = _emptyValidBackupMap();
+        final collections = map['collections'] as Map<String, dynamic>;
+        collections['PlanReminderSetting'] = [
+          {
+            'id': 1,
+            'slotId': 'cafe',
+            'enabled': true,
+            'leadMinutes': 0,
+            ...plan,
+          },
+        ];
+        collections['WaterReminderSetting'] = [water(extra)];
+        return parseAndValidateBackup(jsonEncode(map));
+      }
+
+      final old = parse(const {}, const {}).backup!;
+      expect(old.planReminderSettings.single.customTimeMinutes, isNull);
+      expect(old.planReminderSettings.single.leadMinutesList, isNull);
+      expect(old.waterReminderSettings.single.beforeMeals, isFalse);
+      expect(old.waterReminderSettings.single.bottleMl, isNull);
+
+      final full = parse(
+        {
+          'customTimeMinutes': 750,
+          'leadMinutesList': [0, 30],
+        },
+        {
+          'beforeMeals': true,
+          'mealLeadMinutes': 45,
+          'mealMl': 2137,
+          'wakeMinutes': 420,
+          'bottleMl': 2137,
+        },
+      ).backup!;
+      expect(full.planReminderSettings.single.customTimeMinutes, 750);
+      expect(full.planReminderSettings.single.leadMinutesList, [0, 30]);
+      final setting = full.waterReminderSettings.single;
+      expect(setting.beforeMeals, isTrue);
+      expect(setting.mealLeadMinutes, 45);
+      expect(setting.mealMl, 2137);
+      expect(setting.wakeMinutes, 420);
+      expect(setting.bottleMl, 2137);
+
+      final bad = parse(
+        {
+          'customTimeMinutes': 1440,
+          'leadMinutesList': [7],
+        },
+        {'mealMl': 0, 'wakeMinutes': -1, 'bottleMl': 3001},
+      );
+      expect(bad.isValid, isFalse);
+      final joined = bad.errors.join('\n');
+      for (final field in [
+        'customTimeMinutes',
+        'leadMinutesList',
+        'mealMl',
+        'wakeMinutes',
+        'bottleMl',
+      ]) {
+        expect(joined, contains(field));
+      }
+    });
+
     test('validates ShoppingList embedded items fields', () {
       final map = _emptyValidBackupMap();
       (map['collections'] as Map<String, dynamic>)['ShoppingList'] = [

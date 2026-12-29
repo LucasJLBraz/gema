@@ -243,7 +243,7 @@ void main() {
       expect(planScheduled, hasLength(14));
 
       final cafeToday = adapter.pending[10000]!;
-      expect(cafeToday.title, 'Café da manhã · 08:00');
+      expect(cafeToday.title, 'Café da manhã · 08:00 · em 10 min');
       expect(cafeToday.body, 'Pão francês · Ovos');
       expect(cafeToday.payload, '/plan?slot=cafe');
       expect(cafeToday.channelId, gemaMealsChannelId);
@@ -275,7 +275,7 @@ void main() {
           );
       await service.syncPlanReminders(now: fixedNow);
       expect(adapter.pending.containsKey(10000), isFalse);
-      expect(adapter.pending.containsKey(10001), isTrue);
+      expect(adapter.pending.containsKey(10005), isTrue);
       expect(adapter.pending.containsKey(10100), isTrue);
 
       // Undoing (deleting) the meal restores today's cafe reminder
@@ -300,6 +300,38 @@ void main() {
       );
       await service.syncPlanReminders(now: fixedNow);
       expect(adapter.pending.containsKey(10000), isTrue);
+    },
+  );
+
+  test(
+    'a meal time of its own starts enabled and moves the reminder',
+    () async {
+      final fixedNow = DateTime(2026, 12, 28, 7, 0);
+      final service = NotificationService(
+        adapter: FakeNotificationAdapter(),
+        clock: () => fixedNow,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          clockProvider.overrideWithValue(() => fixedNow),
+          notificationServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(
+        reminderSettingsNotifierProvider.notifier,
+      );
+      await notifier.setSlotTime('cafe', 9 * 60 + 30);
+
+      final row = await db.isar.planReminderSettings.getBySlotId('cafe');
+      expect(row!.enabled, isTrue);
+      expect(row.customTimeMinutes, 570);
+
+      await notifier.setSlotTime('cafe', null);
+      final cleared = await db.isar.planReminderSettings.getBySlotId('cafe');
+      expect(cleared!.customTimeMinutes, isNull);
+      expect(cleared.enabled, isTrue);
     },
   );
 
@@ -353,7 +385,7 @@ void main() {
         'Faltam 2.500 ml para sua meta de hoje',
       );
       expect(adapter.pending[20000]!.channelId, gemaWaterChannelId);
-      expect(adapter.pending[20000]!.payload, '/home');
+      expect(adapter.pending[20000]!.payload, '/home?water=300');
 
       // Drinking 1000 ml updates remaining body
       await container.read(todayWaterMlProvider.notifier).add(1000);

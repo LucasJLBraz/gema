@@ -12,6 +12,7 @@ import '../../plan/providers/plan_provider.dart';
 import '../../plan/widgets/plan_slot_sheet.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
+import '../widgets/meal_time_row.dart';
 import '../widgets/plan_suggestion_card.dart';
 
 /// Review screen for one meal. It never calls the AI: [QueueProcessor] owns
@@ -215,6 +216,9 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                         ),
                         const SizedBox(height: 16),
                       ],
+
+                      MealTimeRow(mealId: meal.id, capturedAt: meal.capturedAt),
+                      const SizedBox(height: 14),
 
                       if (pending)
                         _PendingBody(

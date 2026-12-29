@@ -49,7 +49,16 @@ GoRouter router(Ref ref) {
       ShellRoute(
         builder: (_, _, child) => MainShell(child: child),
         routes: [
-          GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+          GoRoute(
+            path: '/home',
+            builder: (_, state) {
+              final qp = state.uri.queryParameters;
+              return HomeScreen(
+                drank: qp['drank'] ?? qp['bottle'],
+                drankOn: qp['on'],
+              );
+            },
+          ),
           GoRoute(
             path: '/plan',
             builder: (_, state) => PlanScreen(

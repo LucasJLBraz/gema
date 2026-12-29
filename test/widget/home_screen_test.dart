@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:gema/core/theme/app_theme.dart';
 import 'package:gema/core/time/current_day_provider.dart';
 import 'package:gema/features/gamification/providers/xp_provider.dart';
 import 'package:gema/features/goals/providers/goal_provider.dart';
@@ -15,6 +17,8 @@ import 'package:gema/features/meals/providers/recurring_meal_suggestions_provide
 import 'package:gema/features/meals/widgets/recurring_meal_suggestions.dart';
 import 'package:gema/features/plan/models/meal_plan.dart';
 import 'package:gema/features/plan/providers/plan_provider.dart';
+import 'package:gema/features/reminders/models/reminder_settings.dart';
+import 'package:gema/features/reminders/providers/reminder_provider.dart';
 import 'package:gema/features/water/providers/water_provider.dart';
 
 class _FakeMealQueueNotifier extends MealQueueNotifier {
@@ -45,8 +49,21 @@ class _FakeMealQueueNotifier extends MealQueueNotifier {
 }
 
 class _FakeTodayWaterMl extends TodayWaterMl {
+  _FakeTodayWaterMl([List<int>? added, List<int>? removed])
+    : added = added ?? [],
+      removed = removed ?? [];
+
+  final List<int> added;
+  final List<int> removed;
+
   @override
   Future<int> build() async => 0;
+
+  @override
+  Future<void> add(int ml) async => added.add(ml);
+
+  @override
+  Future<void> remove(int ml) async => removed.add(ml);
 }
 
 MealPlan _sampleMealPlanRecord() {
@@ -67,6 +84,11 @@ Future<_FakeMealQueueNotifier> _pumpHome(
   required List<MealSuggestion> suggestions,
   MealPlan? activePlan,
   DateTime? now,
+  WaterReminderSetting? water,
+  List<int>? added,
+  List<int>? removed,
+  Widget home = const HomeScreen(),
+  ThemeData? theme,
 }) async {
   final fakeNotifier = _FakeMealQueueNotifier();
   final fixedNow = now ?? DateTime(2026, 12, 28, 8, 10);
@@ -77,7 +99,15 @@ Future<_FakeMealQueueNotifier> _pumpHome(
         clockProvider.overrideWithValue(() => fixedNow),
         activeGoalProvider.overrideWith((ref) async => null),
         todayMealsProvider.overrideWith((ref) => Stream.value(<Meal>[])),
-        todayWaterMlProvider.overrideWith(() => _FakeTodayWaterMl()),
+        todayWaterMlProvider.overrideWith(
+          () => _FakeTodayWaterMl(added, removed),
+        ),
+        waterReminderSettingProvider.overrideWith(
+          (ref) => Stream.value(water ?? WaterReminderSetting()),
+        ),
+        planReminderConfigProvider.overrideWith(
+          (ref) => Stream.value(PlanReminderConfig.empty),
+        ),
         xpLevelProvider.overrideWith((ref) async => 0),
         mealQueueNotifierProvider.overrideWith(() => fakeNotifier),
         recurringMealSuggestionsProvider.overrideWith(
@@ -90,7 +120,7 @@ Future<_FakeMealQueueNotifier> _pumpHome(
           (ref) => Stream.value(<Meal>[]),
         ),
       ],
-      child: const MaterialApp(home: HomeScreen()),
+      child: MaterialApp(theme: theme, home: home),
     ),
   );
   await tester.pumpAndSettle();
@@ -113,6 +143,8 @@ void main() {
       ],
     );
 
+    await tester.ensureVisible(find.text('Calorias'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Calorias'));
     await tester.pumpAndSettle();
 
@@ -125,6 +157,8 @@ void main() {
     (tester) async {
       await _pumpHome(tester, suggestions: const []);
 
+      await tester.ensureVisible(find.text('Calorias'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Calorias'));
       await tester.pumpAndSettle();
 
@@ -167,4 +201,107 @@ void main() {
       expect(fakeNotifier.deletedMealId, 101);
     },
   );
+
+  testWidgets('a "Bebi" route records once and Desfazer removes it', (
+    tester,
+  ) async {
+    final added = <int>[];
+    final removed = <int>[];
+    await _pumpHome(
+      tester,
+      suggestions: const [],
+      added: added,
+      removed: removed,
+      home: const HomeScreen(drank: '2500', drankOn: '2026-12-28'),
+    );
+    expect(added, [2500]);
+
+    tester.element(find.byType(HomeScreen)).markNeedsBuild();
+    await tester.pumpAndSettle();
+    expect(added, [2500]);
+
+    await tester.tap(find.text('Desfazer'));
+    await tester.pumpAndSettle();
+    expect(removed, [2500]);
+  });
+
+  for (final (label, drank, day) in [
+    ('another day', '300', '2026-12-27'),
+    ('too much', '3001', '2026-12-28'),
+    ('zero', '0', '2026-12-28'),
+    ('not a number', 'x', '2026-12-28'),
+  ]) {
+    testWidgets('a "Bebi" route records nothing: $label', (tester) async {
+      final added = <int>[];
+      await _pumpHome(
+        tester,
+        suggestions: const [],
+        added: added,
+        home: HomeScreen(drank: drank, drankOn: day),
+      );
+      expect(added, isEmpty);
+      expect(find.text('Desfazer'), findsNothing);
+    });
+  }
+
+  for (final dark in [false, true]) {
+    testWidgets('Home reads the water goal and logs a bottle, dark: $dark', (
+      tester,
+    ) async {
+      // The default test font is far wider than the app's: measure with the real one.
+      for (final (family, files) in [
+        ('PlusJakartaSans', ['400', '500', '600', '700', '800']),
+        ('DMMono', ['Medium']),
+      ]) {
+        final loader = FontLoader(family);
+        for (final file in files) {
+          loader.addFont(rootBundle.load('assets/fonts/$family-$file.ttf'));
+        }
+        await loader.load();
+      }
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+      final added = <int>[];
+      await _pumpHome(
+        tester,
+        suggestions: const [],
+        added: added,
+        theme: buildTheme(dark: dark),
+        water: WaterReminderSetting()
+          ..dailyGoalMl = 3250
+          ..bottleMl = 2137,
+      );
+      expect(
+        find.textContaining('3,25\u00A0L', findRichText: true),
+        findsWidgets,
+      );
+
+      final button = find.text('+1 garrafa (2137 ml)');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      expect(added, [2137]);
+
+      await tester.longPress(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Tamanho da garrafa'), findsOneWidget);
+    });
+  }
+
+  testWidgets('without a bottle the button asks for one', (tester) async {
+    await _pumpHome(tester, suggestions: const []);
+    await tester.ensureVisible(find.text('Definir garrafa'));
+    await tester.tap(find.text('Definir garrafa'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('ml-dialog-field')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+  });
 }

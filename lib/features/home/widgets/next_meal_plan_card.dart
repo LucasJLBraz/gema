@@ -119,7 +119,7 @@ class _NextMealPlanCardState extends ConsumerState<NextMealPlanCard> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: Text(
-                      '${opt.label} · ${opt.measure}',
+                      '${opt.label} · ${_keepUnits(opt.measure)}',
                       style: GemaTextStyles.body.copyWith(
                         color: textSub,
                         fontSize: 13,
@@ -171,3 +171,9 @@ class _NextMealPlanCardState extends ConsumerState<NextMealPlanCard> {
     );
   }
 }
+
+/// "150 g" never breaks between the number and its unit.
+String _keepUnits(String measure) => measure.replaceAllMapped(
+  RegExp(r'(\d) (g|ml|kg)\b'),
+  (m) => '${m[1]}\u00A0${m[2]}',
+);

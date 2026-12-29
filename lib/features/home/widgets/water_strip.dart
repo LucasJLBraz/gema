@@ -9,6 +9,8 @@ class WaterStrip extends StatelessWidget {
     required this.isDark,
     required this.onAdd,
     this.onRemove,
+    this.bottleMl,
+    this.onEditBottle,
   });
 
   final int currentMl;
@@ -16,6 +18,10 @@ class WaterStrip extends StatelessWidget {
   final bool isDark;
   final void Function(int ml) onAdd;
   final void Function(int ml)? onRemove;
+
+  /// Size of the user's bottle; null asks for it first.
+  final int? bottleMl;
+  final VoidCallback? onEditBottle;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +76,7 @@ class WaterStrip extends StatelessWidget {
                       ),
                       TextSpan(
                         text:
-                            ' de\u00A0${(goalMl / 1000).toStringAsFixed(1).replaceAll('.', ',')}\u00A0L',
+                            ' de\u00A0${(goalMl / 1000).toStringAsFixed(goalMl % 100 == 0 ? 1 : 2).replaceAll('.', ',')}\u00A0L',
                         style: GemaTextStyles.body.copyWith(color: textSub),
                       ),
                     ],
@@ -88,11 +94,9 @@ class WaterStrip extends StatelessWidget {
                   for (final ml in const [250, 500])
                     Padding(
                       padding: const EdgeInsets.only(left: 8),
-                      child: FilledButton(
+                      child: OutlinedButton(
                         onPressed: () => onAdd(ml),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primaryCont,
-                          foregroundColor: onPrimCont,
+                        style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
                         child: Text('+$ml', semanticsLabel: 'Mais $ml ml'),
@@ -102,6 +106,31 @@ class WaterStrip extends StatelessWidget {
               ),
             ],
           ),
+          if (onEditBottle != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('water-bottle-button'),
+                onPressed: bottleMl == null
+                    ? onEditBottle
+                    : () => onAdd(bottleMl!),
+                onLongPress: onEditBottle,
+                style: FilledButton.styleFrom(
+                  backgroundColor: primaryCont,
+                  foregroundColor: onPrimCont,
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                icon: const Icon(Icons.water_drop_outlined, size: 18),
+                label: Text(
+                  bottleMl == null
+                      ? 'Definir garrafa'
+                      : '+1 garrafa ($bottleMl ml)',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(3),

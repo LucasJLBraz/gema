@@ -9,6 +9,7 @@ import '../../meals/models/meal.dart';
 import '../../meals/providers/meal_provider.dart';
 import '../../meals/screens/describe_meal_sheet.dart';
 import '../../meals/widgets/quick_add_sheet.dart';
+import '../../reminders/widgets/slot_time_control.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 import 'log_plan_slot.dart';
@@ -475,6 +476,10 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                           : GemaColors.lightError,
                     ),
                   ),
+                SlotTimeControl(
+                  slotId: widget.slot.id,
+                  prefix: 'Horário no plano: ',
+                ),
                 if (widget.slot.variants.length > 1) ...[
                   const SizedBox(height: 8),
                   Wrap(

@@ -21,9 +21,29 @@ final activePlanRecordProvider = AutoDisposeStreamProvider<MealPlan?>.internal(
 );
 
 typedef ActivePlanRecordRef = AutoDisposeStreamProviderRef<MealPlan?>;
-String _$activePlanDocHash() => r'928c2dca7961337042317e5dbaedf2e1f9e03989';
+String _$activePlanBaseDocHash() => r'9d9e7b1faba761bc886ed8ef8b6b114f12cb46dc';
 
-/// See also [activePlanDoc].
+/// The active plan as imported, with the times written in it.
+///
+/// Copied from [activePlanBaseDoc].
+@ProviderFor(activePlanBaseDoc)
+final activePlanBaseDocProvider = AutoDisposeProvider<PlanDoc?>.internal(
+  activePlanBaseDoc,
+  name: r'activePlanBaseDocProvider',
+  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
+      ? null
+      : _$activePlanBaseDocHash,
+  dependencies: null,
+  allTransitiveDependencies: null,
+);
+
+typedef ActivePlanBaseDocRef = AutoDisposeProviderRef<PlanDoc?>;
+String _$activePlanDocHash() => r'd54dedae8bbf47fc19828136a0ffca47aa4141c9';
+
+/// The active plan with the user's own meal times applied (slots ordered by
+/// time). Screens, "Agora/Próxima", recognition and reminders all read this.
+///
+/// Copied from [activePlanDoc].
 @ProviderFor(activePlanDoc)
 final activePlanDocProvider = AutoDisposeProvider<PlanDoc?>.internal(
   activePlanDoc,

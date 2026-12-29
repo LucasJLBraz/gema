@@ -161,6 +161,26 @@ void main() {
     expect((planChecks, estimates), (1, 1));
   });
 
+  test('a meal time corrected during the analysis is kept', () async {
+    final corrected = DateTime(2026, 12, 27, 19, 30);
+    for (final matches in [true, false]) {
+      final id = await photoMeal();
+      final queue = startQueue(
+        recognize: () async {
+          await notifier.updateCapturedAt(id, corrected);
+          return matches ? _breakfastMatch() : null;
+        },
+      );
+      final meal = await waitFor(
+        id,
+        matches ? MealStatus.provisional : MealStatus.done,
+      );
+      expect(meal.capturedAt, corrected, reason: 'matches: $matches');
+      queue.stop();
+      await queue.pauseAndDrain();
+    }
+  });
+
   test('a failing plan check falls back to the estimate', () async {
     final id = await photoMeal();
     startQueue(recognize: () async => throw const GeminiApiException('404'));

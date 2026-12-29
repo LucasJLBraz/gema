@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 import 'recurring_meal_suggestions.dart';
 
-Future<void> showQuickAddSheet(
+/// Returns `true` when a meal was recorded.
+Future<bool?> showQuickAddSheet(
   BuildContext context, {
   DateTime? eatenAt,
   String? planRef,
   String? planSlotId,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
@@ -38,12 +40,14 @@ class QuickAddSheet extends ConsumerStatefulWidget {
 
 class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   final _kcalCtrl = TextEditingController();
+  final _proteinCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   bool _saving = false;
 
   @override
   void dispose() {
     _kcalCtrl.dispose();
+    _proteinCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
@@ -58,17 +62,18 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           source: MealSource.quickAdd,
           userNote: _noteCtrl.text,
           kcalPoint: kcal,
+          proteinPoint: int.tryParse(_proteinCtrl.text) ?? 0,
           capturedAt: widget.eatenAt,
           planRef: widget.planRef,
           planSlotId: widget.planSlotId,
           planFollowed: widget.planSlotId != null ? false : null,
         );
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         24,
         24,
@@ -84,7 +89,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             style: Theme.of(context).textTheme.headlineMedium,
           ),
           const SizedBox(height: 20),
-          if (widget.planSlotId == null) const RecurringMealSuggestions(),
+          // Duplicating records "now", so not when a time or slot is set.
+          if (widget.eatenAt == null && widget.planSlotId == null)
+            const RecurringMealSuggestions(),
           TextField(
             controller: _kcalCtrl,
             keyboardType: TextInputType.number,
@@ -92,6 +99,16 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             decoration: const InputDecoration(
               labelText: 'Calorias (kcal)',
               hintText: 'Ex.: 500',
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _proteinCtrl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              labelText: 'Proteína (g, opcional)',
+              hintText: 'Ex.: 30',
             ),
           ),
           const SizedBox(height: 14),

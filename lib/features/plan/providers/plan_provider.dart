@@ -47,12 +47,25 @@ Stream<MealPlan?> activePlanRecord(ActivePlanRecordRef ref) {
       .map((plans) => plans.isEmpty ? null : plans.first);
 }
 
+/// The active plan as imported, with the times written in it.
 @riverpod
-PlanDoc? activePlanDoc(ActivePlanDocRef ref) {
+PlanDoc? activePlanBaseDoc(ActivePlanBaseDocRef ref) {
   final record = ref.watch(activePlanRecordProvider).valueOrNull;
   if (record == null) return null;
   final parsed = parsePlanJson(record.sourceJson);
   return parsed.doc;
+}
+
+/// The active plan with the user's own meal times applied (slots ordered by
+/// time). Screens, "Agora/Próxima", recognition and reminders all read this.
+@riverpod
+PlanDoc? activePlanDoc(ActivePlanDocRef ref) {
+  final base = ref.watch(activePlanBaseDocProvider);
+  if (base == null) return null;
+  final times = ref.watch(
+    planReminderConfigProvider.select((c) => c.valueOrNull?.slotTimes),
+  );
+  return applySlotTimes(base, times ?? const {});
 }
 
 @riverpod

@@ -61,7 +61,7 @@ void main() {
 
       expect(result, hasLength(3));
       // Day 0: only jantar
-      expect(result[0].id, 10001);
+      expect(result[0].id, 10005);
       expect(result[0].scheduledLocalTime, DateTime(2026, 12, 28, 18, 0));
       expect(result[0].title, 'Jantar · 18:00');
       expect(result[0].body, 'Frango · Folhas');
@@ -74,7 +74,7 @@ void main() {
       expect(result[1].body, 'Pão francês · Ovos');
       expect(result[1].payload, '/plan?slot=cafe');
 
-      expect(result[2].id, 10101);
+      expect(result[2].id, 10105);
       expect(result[2].scheduledLocalTime, DateTime(2026, 12, 29, 18, 0));
     });
 
@@ -96,7 +96,7 @@ void main() {
         // Day 0 has only jantar; Days 1 and 2 have both cafe & jantar => 5 total
         expect(result, hasLength(5));
         expect(result.any((r) => r.id == 10000), isFalse);
-        expect(result.any((r) => r.id == 10001), isTrue);
+        expect(result.any((r) => r.id == 10005), isTrue);
         expect(result.any((r) => r.id == 10100), isTrue);
         expect(result.any((r) => r.id == 10200), isTrue);
       },
@@ -119,7 +119,7 @@ void main() {
       expect(result.every((r) => r.payload == '/plan?slot=cafe'), isTrue);
     });
 
-    test('applies leadMinutes (0, 10, 15, 30) accurately', () {
+    test('applies leadMinutes (0, 10, 15, 30, 60) accurately', () {
       final now = DateTime(2026, 12, 28, 7, 45);
       for (final lead in allowedPlanReminderLeadMinutes) {
         final result = computePlanReminderSchedule(
@@ -138,6 +138,7 @@ void main() {
         // lead=10 -> 07:50 (after 07:45 -> included)
         // lead=15 -> 07:45 (== now      -> skipped)
         // lead=30 -> 07:30 (< now       -> skipped)
+        // lead=60 -> 07:00 (< now       -> skipped)
         final hasCafeToday = result.any((r) => r.id == 10000);
         if (lead == 0 || lead == 10) {
           expect(hasCafeToday, isTrue, reason: 'lead=$lead');
@@ -150,7 +151,7 @@ void main() {
           expect(hasCafeToday, isFalse, reason: 'lead=$lead');
         }
 
-        final jantarTomorrow = result.firstWhere((r) => r.id == 10101);
+        final jantarTomorrow = result.firstWhere((r) => r.id == 10105);
         expect(
           jantarTomorrow.scheduledLocalTime,
           DateTime(2026, 12, 29, 18, 0).subtract(Duration(minutes: lead)),
@@ -246,6 +247,177 @@ void main() {
     );
 
     test(
+      'several leads give one reminder each with their own id and title',
+      () {
+        final result = computePlanReminderSchedule(
+          plan: plan,
+          masterEnabled: true,
+          slotEnabled: const {},
+          leadMinutes: 0,
+          leadMinutesList: const [30, 0, 10, 10],
+          slotBodies: bodies,
+          loggedSlotIdsToday: const {},
+          now: DateTime(2026, 12, 28, 7, 0),
+          daysAhead: 1,
+        );
+
+        // Sorted and de-duplicated: 0, 10, 30. Two meals -> six reminders.
+        expect(result.map((r) => r.id).toList(), [
+          10000, 10001, 10002, // cafe: na hora, 10 min, 30 min
+          10005, 10006, 10007, // jantar
+        ]);
+        expect(result[0].title, 'Café da manhã · 08:00');
+        expect(result[1].title, 'Café da manhã · 08:00 · em 10 min');
+        expect(result[1].scheduledLocalTime, DateTime(2026, 12, 28, 7, 50));
+        expect(result[2].title, 'Café da manhã · 08:00 · em 30 min');
+        expect(result[2].scheduledLocalTime, DateTime(2026, 12, 28, 7, 30));
+      },
+    );
+
+    test('lead 60 reads "em 1 h" and null or empty lists use leadMinutes', () {
+      final hour = computePlanReminderSchedule(
+        plan: plan,
+        masterEnabled: true,
+        slotEnabled: const {},
+        leadMinutes: 0,
+        leadMinutesList: const [60],
+        slotBodies: bodies,
+        loggedSlotIdsToday: const {},
+        now: DateTime(2026, 12, 28, 6, 0),
+        daysAhead: 1,
+      );
+      expect(hour.first.title, 'Café da manhã · 08:00 · em 1 h');
+      expect(hour.first.scheduledLocalTime, DateTime(2026, 12, 28, 7, 0));
+
+      for (final list in <List<int>?>[
+        null,
+        const [],
+        const [7],
+      ]) {
+        final result = computePlanReminderSchedule(
+          plan: plan,
+          masterEnabled: true,
+          slotEnabled: const {},
+          leadMinutes: 15,
+          leadMinutesList: list,
+          slotBodies: bodies,
+          loggedSlotIdsToday: const {},
+          now: DateTime(2026, 12, 28, 6, 0),
+          daysAhead: 1,
+        );
+        expect(result.first.scheduledLocalTime, DateTime(2026, 12, 28, 7, 45));
+        expect(result, hasLength(2), reason: '$list');
+      }
+    });
+
+    test('skips only the leads already in the past, keeping ids stable', () {
+      final result = computePlanReminderSchedule(
+        plan: plan,
+        masterEnabled: true,
+        slotEnabled: const {},
+        leadMinutes: 0,
+        leadMinutesList: const [0, 15, 30],
+        slotBodies: bodies,
+        loggedSlotIdsToday: const {},
+        now: DateTime(2026, 12, 28, 7, 40),
+        daysAhead: 1,
+      );
+      // Cafe at 08:00: 07:30 is past, 07:45 and 08:00 remain.
+      final cafe = result.where((r) => r.payload.endsWith('cafe')).toList();
+      expect(cafe.map((r) => r.id).toList(), [10000, 10001]);
+    });
+
+    test(
+      'uses ids inside the range for the 7-day, 20-slot, 5-lead worst case',
+      () {
+        final template = plan.slots.first;
+        final many = PlanDoc(
+          format: plan.format,
+          schemaVersion: plan.schemaVersion,
+          planId: plan.planId,
+          revision: plan.revision,
+          name: plan.name,
+          foods: plan.foods,
+          slots: [
+            for (var i = 0; i < 22; i++)
+              PlanSlot(
+                id: 's$i',
+                label: 'Refeição $i',
+                time: formatClockMinutes(300 + i * 40),
+                timeMinutes: 300 + i * 40,
+                emoji: template.emoji,
+                variants: template.variants,
+                notes: const [],
+              ),
+          ],
+          guidelines: plan.guidelines,
+        );
+        final result = computePlanReminderSchedule(
+          plan: many,
+          masterEnabled: true,
+          slotEnabled: const {},
+          leadMinutes: 0,
+          leadMinutesList: allowedPlanReminderLeadMinutes,
+          slotBodies: const {},
+          loggedSlotIdsToday: const {},
+          now: DateTime(2026, 12, 28, 0, 0),
+          daysAhead: 10,
+        );
+        final ids = result.map((r) => r.id).toList();
+        expect(ids.toSet(), hasLength(ids.length));
+        expect(
+          ids.every((id) => id >= planReminderIdMin && id <= planReminderIdMax),
+          isTrue,
+        );
+        // 20 slots x 5 leads x 10 days; the 21st and 22nd slots are dropped.
+        expect(ids, hasLength(1000));
+      },
+    );
+
+    test(
+      'a lead that crosses midnight moves to the day before and skips past',
+      () {
+        final late = applySlotTimes(plan, const {'cafe': 10});
+        final result = computePlanReminderSchedule(
+          plan: late,
+          masterEnabled: true,
+          slotEnabled: const {},
+          leadMinutes: 30,
+          slotBodies: bodies,
+          loggedSlotIdsToday: const {},
+          now: DateTime(2026, 12, 28, 7, 0),
+          daysAhead: 2,
+        );
+        // 00:10 of day 0 minus 30 min is yesterday: past, skipped.
+        // 00:10 of day 1 minus 30 min is 23:40 of day 0: still ahead.
+        final cafe = result.where((r) => r.payload.endsWith('cafe')).toList();
+        expect(cafe, hasLength(1));
+        expect(cafe.single.scheduledLocalTime, DateTime(2026, 12, 28, 23, 40));
+        expect(cafe.single.id, 10100);
+      },
+    );
+
+    test(
+      'custom meal times reorder ids and the logged-slot skip follows the id',
+      () {
+        final moved = applySlotTimes(plan, const {'cafe': 20 * 60});
+        final result = computePlanReminderSchedule(
+          plan: moved,
+          masterEnabled: true,
+          slotEnabled: const {},
+          leadMinutes: 0,
+          slotBodies: bodies,
+          loggedSlotIdsToday: const {'cafe'},
+          now: DateTime(2026, 12, 28, 7, 0),
+          daysAhead: 2,
+        );
+        // jantar (18:00) is now slot 0, cafe (20:00) slot 1.
+        expect(result.map((r) => r.id).toList(), [10000, 10100, 10105]);
+        expect(result[2].title, 'Café da manhã · 20:00');
+      },
+    );
+
+    test(
       'formatPlanSlotReminderBody formats single and multi-option slots',
       () {
         final cafe = plan.slotById('cafe')!;
@@ -325,7 +497,7 @@ void main() {
           );
           expect(result.first.title, 'Hora de beber água 💧');
           expect(result.first.body, 'Faltam 1.250 ml para sua meta de hoje');
-          expect(result.first.payload, '/home');
+          expect(result.first.payload, '/home?water=300');
 
           final firstTomorrow = result[entry.value];
           expect(
@@ -333,7 +505,7 @@ void main() {
             'Mantenha a hidratação — meta diária de 2.500 ml',
           );
           expect(firstTomorrow.id, 20100);
-          expect(firstTomorrow.payload, '/home');
+          expect(firstTomorrow.payload, '/home?water=300');
         }
       },
     );
@@ -401,6 +573,235 @@ void main() {
     });
   });
 
+  group('parseWaterGuideline', () {
+    PlanGuideline g(List<String> items) =>
+        PlanGuideline(title: 'Água', items: items);
+
+    test('reads the amount and lead before every meal', () {
+      final parsed = parseWaterGuideline([
+        g(['Beber 300 ml de água cerca de 30 minutos antes de cada refeição.']),
+      ]);
+      expect(parsed.mealMl, 300);
+      expect(parsed.mealLeadMinutes, 30);
+      expect(parsed.wakeMl, isNull);
+      expect(parsed.isEmpty, isFalse);
+    });
+
+    test('takes the lower value of a range when waking up', () {
+      final parsed = parseWaterGuideline([
+        g(['300 a 500 ml ao acordar']),
+        g(['300 ml cerca de 30 minutos antes de cada refeição']),
+      ]);
+      expect(parsed.wakeMl, 300);
+      expect(parsed.mealMl, 300);
+      expect(parsed.mealLeadMinutes, 30);
+    });
+
+    test('keeps both rules when one sentence carries them', () {
+      final parsed = parseWaterGuideline([
+        g(['Ao acordar, 400 a 500 ml; 200 ml 15 min antes de cada refeição.']),
+      ]);
+      expect(parsed.wakeMl, 400);
+      expect(parsed.mealMl, 200);
+      expect(parsed.mealLeadMinutes, 15);
+    });
+
+    test('understands half an hour and ignores unrelated or absurd text', () {
+      final half = parseWaterGuideline([
+        g(['Tomar 250 ml meia hora antes de cada refeição']),
+      ]);
+      expect(half.mealLeadMinutes, 30);
+      expect(half.mealMl, 250);
+
+      expect(
+        parseWaterGuideline([
+          g(['Beber ao longo do dia.']),
+        ]).isEmpty,
+        isTrue,
+      );
+      expect(parseWaterGuideline(const []).isEmpty, isTrue);
+      expect(
+        parseWaterGuideline([
+          g(['99999 ml 30 minutos antes de cada refeição']),
+        ]).mealMl,
+        isNull,
+      );
+    });
+  });
+
+  group('computeWaterReminderSchedule tied to meals', () {
+    final plan = _loadFixturePlan(); // cafe 08:00, jantar 18:00
+    final now = DateTime(2026, 12, 28, 6, 0);
+
+    WaterReminderSetting setting() => WaterReminderSetting()
+      ..enabled = true
+      ..beforeMeals = true
+      ..mealLeadMinutes = 30
+      ..mealMl = 300;
+
+    test('schedules one reminder per meal with the planned lead', () {
+      final result = computeWaterReminderSchedule(
+        setting: setting(),
+        todayWaterMl: 0,
+        now: now,
+        daysAhead: 2,
+        plan: plan,
+      );
+      expect(result.map((r) => r.id).toList(), [20050, 20051, 20150, 20151]);
+      expect(result[0].scheduledLocalTime, DateTime(2026, 12, 28, 7, 30));
+      expect(result[1].scheduledLocalTime, DateTime(2026, 12, 28, 17, 30));
+      expect(result[0].body, 'Beba 300 ml agora. Café da manhã às 08:00.');
+      expect(result[0].payload, '/home?water=300');
+    });
+
+    test('follows custom meal times', () {
+      final moved = applySlotTimes(plan, const {'cafe': 12 * 60});
+      final result = computeWaterReminderSchedule(
+        setting: setting(),
+        todayWaterMl: 0,
+        now: now,
+        daysAhead: 1,
+        plan: moved,
+      );
+      expect(result.map((r) => r.scheduledLocalTime).toList(), [
+        DateTime(2026, 12, 28, 11, 30),
+        DateTime(2026, 12, 28, 17, 30),
+      ]);
+      expect(result.first.id, 20050);
+      expect(result.first.body, contains('Café da manhã às 12:00'));
+    });
+
+    test('skips today meals already logged and past instants', () {
+      final result = computeWaterReminderSchedule(
+        setting: setting(),
+        todayWaterMl: 0,
+        now: DateTime(2026, 12, 28, 7, 45),
+        daysAhead: 2,
+        plan: plan,
+        loggedSlotIdsToday: const {'jantar'},
+      );
+      // cafe today: 07:30 is past. jantar today: logged. Tomorrow keeps both.
+      expect(result.map((r) => r.id).toList(), [20150, 20151]);
+    });
+
+    test('drops all of today once the goal is reached, keeps tomorrow', () {
+      final result = computeWaterReminderSchedule(
+        setting: setting()..wakeMinutes = 7 * 60,
+        todayWaterMl: 2500,
+        now: now,
+        daysAhead: 2,
+        plan: plan,
+      );
+      expect(result.every((r) => r.id >= 20100), isTrue);
+      expect(result, hasLength(3));
+    });
+
+    test('falls back to the fixed interval without a plan', () {
+      final result = computeWaterReminderSchedule(
+        setting: setting(),
+        todayWaterMl: 0,
+        now: now,
+        daysAhead: 1,
+      );
+      expect(result.map((r) => r.id).toList(), [
+        20000, 20001, 20002, 20003, 20004, 20005, 20006, //
+      ]);
+    });
+
+    test('wake-up reminder is independent of the mode', () {
+      for (final beforeMeals in [true, false]) {
+        final result = computeWaterReminderSchedule(
+          setting: setting()
+            ..beforeMeals = beforeMeals
+            ..wakeMinutes = 6 * 60 + 30,
+          todayWaterMl: 0,
+          now: now,
+          daysAhead: 1,
+          plan: plan,
+        );
+        final wake = result.firstWhere((r) => r.id == 20099);
+        expect(wake.scheduledLocalTime, DateTime(2026, 12, 28, 6, 30));
+        expect(wake.body, 'Ao acordar, beba 300 ml de água.');
+        expect(wake.payload, '/home?water=300');
+      }
+    });
+
+    test('a bottle adds its own action and names itself in the body', () {
+      final result = computeWaterReminderSchedule(
+        setting: setting()
+          ..bottleMl = 650
+          ..mealMl = 650,
+        todayWaterMl: 0,
+        now: now,
+        daysAhead: 1,
+        plan: plan,
+      );
+      expect(result.first.payload, '/home?water=650&bottle=650');
+      expect(
+        result.first.body,
+        'Beba 1 garrafa (650 ml) agora. Café da manhã às 08:00.',
+      );
+
+      final interval = computeWaterReminderSchedule(
+        setting: WaterReminderSetting()
+          ..enabled = true
+          ..bottleMl = 750,
+        todayWaterMl: 0,
+        now: now,
+        daysAhead: 1,
+      );
+      expect(interval.first.payload, '/home?water=300&bottle=750');
+    });
+
+    test('ids of meals, wake and interval never collide', () {
+      final both = computeWaterReminderSchedule(
+        setting: setting()..wakeMinutes = 6 * 60 + 30,
+        todayWaterMl: 0,
+        now: now,
+        plan: plan,
+      );
+      final ids = both.map((r) => r.id).toList();
+      expect(ids.toSet(), hasLength(ids.length));
+      expect(
+        ids.every((id) => id >= waterReminderIdMin && id <= waterReminderIdMax),
+        isTrue,
+      );
+    });
+  });
+
+  group('water payload', () {
+    test('round-trips amount and bottle and rejects the rest', () {
+      expect(
+        waterReminderPayload(300, bottleMl: 650),
+        '/home?water=300&bottle=650',
+      );
+      expect(waterReminderPayload(300), '/home?water=300');
+      final parsed = parseWaterPayload('/home?water=300&bottle=650');
+      expect(parsed?.water, 300);
+      expect(parsed?.bottle, 650);
+      expect(parseWaterPayload('/home?water=300')?.bottle, isNull);
+      expect(parseWaterPayload('/home'), isNull);
+      expect(parseWaterPayload('/home?water=abc'), isNull);
+      expect(parseWaterPayload('/home?water=0'), isNull);
+      expect(parseWaterPayload('/home?water=9999'), isNull);
+      expect(parseWaterPayload('/plan?water=300'), isNull);
+      expect(parseWaterPayload(null), isNull);
+      // A broken bottle only drops the bottle action.
+      expect(parseWaterPayload('/home?water=300&bottle=5')?.bottle, isNull);
+    });
+  });
+
+  group('effectiveLeadMinutes', () {
+    test('sorts, de-duplicates and keeps only allowed values', () {
+      expect(effectiveLeadMinutes([30, 0, 30, 10], 15), [0, 10, 30]);
+      expect(effectiveLeadMinutes([7, 99], 15), [15]);
+      expect(effectiveLeadMinutes(null, 15), [15]);
+      expect(effectiveLeadMinutes(const [], 0), [0]);
+      expect(effectiveLeadMinutes(null, -5), [0]);
+      expect(effectiveLeadMinutes(null, 45), [45]);
+    });
+  });
+
   group('Timezone UTC conversion and route validation', () {
     test('localDateTimeToUtcTz preserves exact instant in tz.UTC', () {
       tz_data.initializeTimeZones();
@@ -428,6 +829,65 @@ void main() {
         '/plan?slot=cafe',
       );
       expect(routeForNotificationTap(null, action), isNull);
+    });
+
+    test('the "Bebi" actions add amount and day to a valid home route', () {
+      final day = DateTime(2026, 1, 5, 23, 59);
+      const payload = '/home?water=300&bottle=650';
+      final drank = routeForNotificationTap(payload, drankActionId(300, day));
+      expect(drank, '/home?drank=300&on=2026-01-05');
+      expect(isValidNotificationRoute(drank), isTrue);
+
+      final bottle = routeForNotificationTap(payload, bottleActionId(650, day));
+      expect(bottle, '/home?bottle=650&on=2026-01-05');
+      expect(isValidNotificationRoute(bottle), isTrue);
+
+      // Tapping the notification itself only opens the home.
+      expect(routeForNotificationTap(payload, null), '/home');
+      expect(routeForNotificationTap('/home', null), '/home');
+      // An action for another screen's payload, or a broken one, never logs.
+      expect(
+        routeForNotificationTap('/plan?slot=cafe', drankActionId(300, day)),
+        '/plan?slot=cafe',
+      );
+      expect(routeForNotificationTap(payload, 'drank:abc:2026-01-05'), '/home');
+      expect(
+        routeForNotificationTap(payload, 'drank:9999:2026-01-05'),
+        '/home',
+      );
+      expect(routeForNotificationTap(payload, 'drank:300:hoje'), '/home');
+    });
+
+    test('drink routes accept only sane amounts and days', () {
+      expect(isValidNotificationRoute('/home?drank=1&on=2026-01-05'), isTrue);
+      expect(
+        isValidNotificationRoute('/home?drank=3000&on=2026-01-05'),
+        isTrue,
+      );
+      expect(isValidNotificationRoute('/home?drank=0&on=2026-01-05'), isFalse);
+      expect(
+        isValidNotificationRoute('/home?drank=3001&on=2026-01-05'),
+        isFalse,
+      );
+      expect(isValidNotificationRoute('/home?drank=-5&on=2026-01-05'), isFalse);
+      expect(isValidNotificationRoute('/home?drank=300'), isFalse);
+      expect(isValidNotificationRoute('/home?drank=300&on=x'), isFalse);
+      expect(
+        isValidNotificationRoute('/home?bottle=100&on=2026-01-05'),
+        isTrue,
+      );
+      expect(
+        isValidNotificationRoute('/home?bottle=3000&on=2026-01-05'),
+        isTrue,
+      );
+      expect(
+        isValidNotificationRoute('/home?bottle=99&on=2026-01-05'),
+        isFalse,
+      );
+      expect(
+        isValidNotificationRoute('/home?bottle=3001&on=2026-01-05'),
+        isFalse,
+      );
     });
 
     test('isValidNotificationRoute validates allowed internal routes only', () {

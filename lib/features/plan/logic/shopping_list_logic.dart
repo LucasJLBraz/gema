@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../../core/utils/text_normalization.dart';
 import '../models/meal_plan.dart';
 import '../models/shopping_list.dart';
+import 'market_catalog.dart';
 import 'plan_logic.dart';
 
 const int minShoppingDays = 1;
@@ -60,7 +61,11 @@ DateTime defaultShoppingStartsOn(DateTime now) =>
     DateTime(now.year, now.month, now.day + 1);
 
 class ShoppingGroupConfig {
-  const ShoppingGroupConfig({required this.optionIds, this.days});
+  const ShoppingGroupConfig({
+    required this.optionIds,
+    this.days,
+    this.optionDays,
+  });
 
   final List<String> optionIds;
 
@@ -68,21 +73,56 @@ class ShoppingGroupConfig {
   /// parent variant's day count.
   final int? days;
 
+  /// Days per chosen option (option id -> days). Only set with 2+ options,
+  /// each at least 1, summing to the group's days. Null splits evenly.
+  final Map<String, int>? optionDays;
+
   ShoppingGroupConfig copyWith({
     List<String>? optionIds,
     int? days,
     bool clearDays = false,
+    Map<String, int>? optionDays,
+    bool clearOptionDays = false,
   }) {
     return ShoppingGroupConfig(
       optionIds: optionIds ?? this.optionIds,
       days: clearDays ? null : (days ?? this.days),
+      optionDays: clearOptionDays ? null : (optionDays ?? this.optionDays),
     );
+  }
+
+  /// This config, with [optionDays] dropped unless they still split
+  /// [groupDays] across the chosen options.
+  ShoppingGroupConfig withValidOptionDays(int groupDays) {
+    if (optionDays == null ||
+        _optionDaysValid(optionDays, optionIds, groupDays)) {
+      return this;
+    }
+    return copyWith(clearOptionDays: true);
   }
 
   Map<String, dynamic> toJson() => {
     'optionIds': optionIds,
     if (days != null) 'days': days,
+    if (optionDays != null) 'optionDays': optionDays,
   };
+}
+
+bool _optionDaysValid(
+  Map<String, int>? optionDays,
+  List<String> optionIds,
+  int groupDays,
+) {
+  if (optionDays == null) return false;
+  final ids = optionIds.toSet();
+  if (ids.length < 2 || optionDays.length != ids.length) return false;
+  var sum = 0;
+  for (final id in ids) {
+    final d = optionDays[id];
+    if (d == null || d < 1) return false;
+    sum += d;
+  }
+  return sum == groupDays;
 }
 
 class ShoppingSlotConfig {
@@ -122,21 +162,38 @@ class ShoppingConfig {
     required this.startsOn,
     required this.days,
     required this.slots,
+    this.marketChoices = const {},
   });
 
   final DateTime startsOn;
   final int days;
   final Map<String, ShoppingSlotConfig> slots;
 
+  /// Generic plan food id -> chosen market product ids. Absent foods use the
+  /// defaults from [defaultMarketChoices].
+  final Map<String, List<String>> marketChoices;
+
   ShoppingConfig copyWith({
     DateTime? startsOn,
     int? days,
     Map<String, ShoppingSlotConfig>? slots,
+    Map<String, List<String>>? marketChoices,
   }) {
     return ShoppingConfig(
       startsOn: startsOn ?? this.startsOn,
       days: days ?? this.days,
       slots: slots ?? this.slots,
+      marketChoices: marketChoices ?? this.marketChoices,
+    );
+  }
+
+  /// This config with [productIds] chosen for generic food [foodId].
+  ShoppingConfig withMarketChoice(String foodId, List<String> productIds) {
+    return copyWith(
+      marketChoices: Map.unmodifiable({
+        ...marketChoices,
+        foodId: List<String>.unmodifiable(productIds),
+      }),
     );
   }
 
@@ -146,6 +203,7 @@ class ShoppingConfig {
     'slots': {
       for (final entry in slots.entries) entry.key: entry.value.toJson(),
     },
+    if (marketChoices.isNotEmpty) 'marketChoices': marketChoices,
   };
 
   String toJsonString() => jsonEncode(toJson());
@@ -273,13 +331,41 @@ ShoppingConfig? tryReusePreviousShoppingConfig({
   required ShoppingList? previousList,
   required DateTime now,
 }) {
-  if (previousList == null || previousList.configJson.trim().isEmpty) {
-    return null;
-  }
+  if (previousList == null) return null;
+  return parseShoppingConfigJson(
+    plan: plan,
+    configJson: previousList.configJson,
+    startsOn: defaultShoppingStartsOn(now),
+  );
+}
+
+/// The configuration a saved list was generated from, or `null` when the list
+/// belongs to another plan or its `configJson` is malformed.
+ShoppingConfig? shoppingConfigForList({
+  required PlanDoc plan,
+  required ShoppingList list,
+}) {
+  if (list.planRef != plan.ref) return null;
+  return parseShoppingConfigJson(
+    plan: plan,
+    configJson: list.configJson,
+    startsOn: list.startsOn,
+  );
+}
+
+/// Parses [configJson] against [plan]. Returns `null` when malformed or
+/// structurally incompatible. An inconsistent `optionDays` is dropped for its
+/// group only; unknown market product ids are ignored.
+ShoppingConfig? parseShoppingConfigJson({
+  required PlanDoc plan,
+  required String configJson,
+  required DateTime startsOn,
+}) {
+  if (configJson.trim().isEmpty) return null;
 
   final Object? decoded;
   try {
-    decoded = jsonDecode(previousList.configJson);
+    decoded = jsonDecode(configJson);
   } catch (_) {
     return null;
   }
@@ -359,11 +445,20 @@ ShoppingConfig? tryReusePreviousShoppingConfig({
           }
         }
 
+        final rawOptionDays = rawGroup['optionDays'];
+        Map<String, int>? optionDays;
+        if (rawOptionDays is Map<String, dynamic> &&
+            rawOptionDays.values.every((v) => v is int)) {
+          optionDays = {
+            for (final e in rawOptionDays.entries) e.key: e.value as int,
+          };
+        }
+
         if (group.min >= 1) {
           if (vDays > 0 && validOptionIds.isEmpty) return null;
           parsedGroups[group.id] = ShoppingGroupConfig(
             optionIds: List.unmodifiable(validOptionIds),
-          );
+          ).copyWith(optionDays: optionDays).withValidOptionDays(vDays);
         } else {
           final optDays = rawGroup['days'];
           if (optDays is! int || optDays < 0 || optDays > vDays) return null;
@@ -371,7 +466,7 @@ ShoppingConfig? tryReusePreviousShoppingConfig({
           parsedGroups[group.id] = ShoppingGroupConfig(
             optionIds: List.unmodifiable(validOptionIds),
             days: optDays,
-          );
+          ).copyWith(optionDays: optionDays).withValidOptionDays(optDays);
         }
       }
       groupsByVariant[variant.id] = Map.unmodifiable(parsedGroups);
@@ -383,10 +478,28 @@ ShoppingConfig? tryReusePreviousShoppingConfig({
     );
   }
 
+  final marketChoices = <String, List<String>>{};
+  final rawMarket = decoded['marketChoices'];
+  if (rawMarket is Map<String, dynamic>) {
+    for (final entry in rawMarket.entries) {
+      final food = plan.foods[entry.key];
+      final family = food == null ? null : detectMarketFamily(food);
+      final raw = entry.value;
+      if (family == null || raw is! List) continue;
+      final allowed = marketFamilies[family]!.productIds;
+      final ids = [
+        for (final id in allowed)
+          if (raw.contains(id)) id,
+      ];
+      if (ids.isNotEmpty) marketChoices[entry.key] = List.unmodifiable(ids);
+    }
+  }
+
   return ShoppingConfig(
-    startsOn: defaultShoppingStartsOn(now),
+    startsOn: startsOn,
     days: days,
     slots: Map.unmodifiable(parsedSlots),
+    marketChoices: Map.unmodifiable(marketChoices),
   );
 }
 
@@ -408,10 +521,14 @@ ShoppingConfigSuggestion suggestShoppingConfig({
     return ShoppingConfigSuggestion(config: reused, reusedPrevious: true);
   }
   return ShoppingConfigSuggestion(
-    config: buildDefaultShoppingConfig(
-      plan: plan,
-      now: now,
-      initialSelections: initialSelections,
+    config: applyVariety(
+      buildDefaultShoppingConfig(
+        plan: plan,
+        now: now,
+        initialSelections: initialSelections,
+      ),
+      plan,
+      2,
     ),
     reusedPrevious: false,
   );
@@ -484,9 +601,11 @@ ShoppingConfig updateShoppingConfigDays({
           } else {
             nextOptDays = oldOptDays.clamp(0, newVDays);
           }
-          updatedGroups[group.id] = gCfg.copyWith(days: nextOptDays);
+          updatedGroups[group.id] = gCfg
+              .copyWith(days: nextOptDays)
+              .withValidOptionDays(nextOptDays);
         } else {
-          updatedGroups[group.id] = gCfg;
+          updatedGroups[group.id] = gCfg.withValidOptionDays(newVDays);
         }
       }
       nextGroupsByVariant[variant.id] = Map.unmodifiable(updatedGroups);
@@ -563,10 +682,9 @@ ShoppingConfig adjustSlotVariantDays({
             optIds = List.unmodifiable(group.defaultOptionIds);
           }
         }
-        updatedGroups[group.id] = ShoppingGroupConfig(
-          optionIds: optIds,
-          days: optDays,
-        );
+        updatedGroups[group.id] = gCfg
+            .copyWith(optionIds: optIds, days: optDays)
+            .withValidOptionDays(optDays);
       } else {
         var optIds = gCfg.optionIds;
         if (newVDays > 0 && optIds.isEmpty) {
@@ -576,7 +694,9 @@ ShoppingConfig adjustSlotVariantDays({
                     ? [group.options.first.id]
                     : const []);
         }
-        updatedGroups[group.id] = ShoppingGroupConfig(optionIds: optIds);
+        updatedGroups[group.id] = gCfg
+            .copyWith(optionIds: optIds)
+            .withValidOptionDays(newVDays);
       }
     }
     nextGroupsByVariant[variant.id] = Map.unmodifiable(updatedGroups);
@@ -588,6 +708,164 @@ ShoppingConfig adjustSlotVariantDays({
     groupsByVariant: Map.unmodifiable(nextGroupsByVariant),
   );
   return config.copyWith(slots: Map.unmodifiable(nextSlots));
+}
+
+/// Chosen options of [group] in plan order.
+List<PlanOption> _chosenOptions(PlanGroup group, ShoppingGroupConfig config) {
+  final chosen = config.optionIds.toSet();
+  return [
+    for (final opt in group.options)
+      if (chosen.contains(opt.id)) opt,
+  ];
+}
+
+/// Identifies what an option is made of. "2 porções" and "3 porções" of fruit
+/// share it: they differ in amount, so alternating them adds no variety.
+String _optionFoods(PlanOption option) =>
+    (option.items.map((i) => i.foodId).toList()..sort()).join('|');
+
+int _distinctFoods(Iterable<PlanOption> options) =>
+    options.map(_optionFoods).toSet().length;
+
+/// Days of each chosen option of [group] (plan order): the explicit
+/// `optionDays` when they still add up to [groupDays], an even split otherwise.
+List<int> groupOptionDays({
+  required PlanGroup group,
+  required ShoppingGroupConfig config,
+  required int groupDays,
+}) {
+  final chosen = _chosenOptions(group, config);
+  if (_optionDaysValid(config.optionDays, [
+    for (final o in chosen) o.id,
+  ], groupDays)) {
+    return [for (final o in chosen) config.optionDays![o.id]!];
+  }
+  return distributeDaysAcrossOptions(groupDays, chosen.length);
+}
+
+/// Moves one day between the chosen options of [group]. `+1` takes it from the
+/// option with most days (it keeps at least 1); `-1` gives it to the next
+/// chosen option. Returns [config] unchanged when the move is not possible.
+ShoppingGroupConfig adjustGroupOptionDays({
+  required PlanGroup group,
+  required ShoppingGroupConfig config,
+  required int groupDays,
+  required String optionId,
+  required int delta,
+}) {
+  final chosen = _chosenOptions(group, config);
+  final index = chosen.indexWhere((o) => o.id == optionId);
+  if (chosen.length < 2 || index < 0 || delta == 0) return config;
+  final days = groupOptionDays(
+    group: group,
+    config: config,
+    groupDays: groupDays,
+  );
+  if (days.length != chosen.length ||
+      days.fold(0, (a, b) => a + b) != groupDays) {
+    return config;
+  }
+
+  if (delta > 0) {
+    var donor = -1;
+    for (var i = 0; i < days.length; i++) {
+      if (i == index || days[i] <= 1) continue;
+      if (donor < 0 || days[i] > days[donor]) donor = i;
+    }
+    if (donor < 0) return config;
+    days[donor]--;
+    days[index]++;
+  } else {
+    if (days[index] <= 1) return config;
+    days[index]--;
+    days[(index + 1) % days.length]++;
+  }
+  return config.copyWith(
+    optionDays: {for (var i = 0; i < chosen.length; i++) chosen[i].id: days[i]},
+  );
+}
+
+/// Applies a variety level of [n] options per mandatory group with 2+ options:
+/// keeps the first option currently chosen and completes in plan order, up to
+/// [n] (limited by the group's days and number of options).
+ShoppingConfig applyVariety(ShoppingConfig config, PlanDoc plan, int n) {
+  final nextSlots = <String, ShoppingSlotConfig>{};
+  for (final slot in plan.slots) {
+    final slotCfg = config.slots[slot.id];
+    if (slotCfg == null) continue;
+    final nextGroupsByVariant = <String, Map<String, ShoppingGroupConfig>>{};
+    for (final variant in slot.variants) {
+      final vDays = slotCfg.daysForVariant(variant.id);
+      final groups = Map<String, ShoppingGroupConfig>.of(
+        slotCfg.groupsByVariant[variant.id] ?? const {},
+      );
+      if (vDays > 0) {
+        for (final group in variant.groups) {
+          final gCfg = groups[group.id];
+          final distinct = _distinctFoods(group.options);
+          if (gCfg == null || group.min < 1 || distinct < 2) continue;
+          final count = [n, vDays, distinct].reduce((a, b) => a < b ? a : b);
+          final current = _chosenOptions(group, gCfg);
+          final first = current.isEmpty ? group.options.first : current.first;
+          final picked = <String>{first.id};
+          final foods = <String>{_optionFoods(first)};
+          for (final opt in group.options) {
+            if (picked.length >= count) break;
+            if (foods.add(_optionFoods(opt))) picked.add(opt.id);
+          }
+          groups[group.id] = ShoppingGroupConfig(
+            optionIds: List.unmodifiable([
+              for (final opt in group.options)
+                if (picked.contains(opt.id)) opt.id,
+            ]),
+          );
+        }
+      }
+      nextGroupsByVariant[variant.id] = Map.unmodifiable(groups);
+    }
+    nextSlots[slot.id] = slotCfg.copyWith(
+      groupsByVariant: Map.unmodifiable(nextGroupsByVariant),
+    );
+  }
+  return config.copyWith(slots: Map.unmodifiable(nextSlots));
+}
+
+/// Variety level (1 to 3) of [config]: [level] is the one every mandatory
+/// group with 2+ options is at, or null when mixed. [available] is false
+/// when the plan has no such group in use.
+({bool available, int? level}) shoppingVariety(
+  ShoppingConfig config,
+  PlanDoc plan,
+) {
+  final counts = <(int, int, int)>[]; // chosen, group days, options
+  for (final slot in plan.slots) {
+    final slotCfg = config.slots[slot.id];
+    if (slotCfg == null) continue;
+    for (final variant in slot.variants) {
+      final vDays = slotCfg.daysForVariant(variant.id);
+      if (vDays <= 0) continue;
+      for (final group in variant.groups) {
+        final gCfg = slotCfg.groupsByVariant[variant.id]?[group.id];
+        final distinct = _distinctFoods(group.options);
+        if (gCfg == null || group.min < 1 || distinct < 2) continue;
+        counts.add((
+          _distinctFoods(_chosenOptions(group, gCfg)),
+          vDays,
+          distinct,
+        ));
+      }
+    }
+  }
+  if (counts.isEmpty) return (available: false, level: null);
+  for (var n = 1; n <= 3; n++) {
+    if (counts.every((c) {
+      final want = [n, c.$2, c.$3].reduce((a, b) => a < b ? a : b);
+      return c.$1 == want;
+    })) {
+      return (available: true, level: n);
+    }
+  }
+  return (available: true, level: null);
 }
 
 /// Validates [config] against [plan]. Returns `null` when valid, or a
@@ -654,19 +932,31 @@ List<int> distributeDaysAcrossOptions(int totalDays, int optionCount) {
   );
 }
 
-/// Pure calculation of shopping list items per spec §7.3:
-/// 1. Distributes each group's days across chosen options in JSON order.
-/// 2. Sums consumption `dias * grams` per food across all meals (omitting 0).
-/// 3. Multiplies summed consumption by `raw_factor` only after summing.
-/// 4. Applies unit ceiling (with `1e-6` float tolerance), 50 g step ceiling,
-///    or `ad_libitum` (no quantity when consumed in >= 1 day).
-List<ShoppingItem> buildShoppingItems({
-  required PlanDoc plan,
-  required ShoppingConfig config,
-}) {
-  final consumptionGrams = <String, double>{};
+/// Food consumption of a configuration, before any rounding.
+class _Consumption {
+  final grams = <String, double>{};
   final adLibitumDays = <String, int>{};
+}
 
+/// Generic plan foods and their families.
+Map<String, MarketFamily> _genericFoods(PlanDoc plan) {
+  final out = <String, MarketFamily>{};
+  for (final food in plan.foods.values) {
+    final family = detectMarketFamily(food);
+    if (family != null) out[food.id] = family;
+  }
+  return out;
+}
+
+/// Distributes each group's days across its chosen options and sums
+/// `days * grams` per food. A generic food keeps its estimated grams even
+/// when the plan marks it `ad libitum`.
+_Consumption _collectConsumption(
+  PlanDoc plan,
+  ShoppingConfig config,
+  Map<String, MarketFamily> generic,
+) {
+  final out = _Consumption();
   for (final slot in plan.slots) {
     final slotCfg = config.slots[slot.id];
     if (slotCfg == null) continue;
@@ -685,37 +975,202 @@ List<ShoppingItem> buildShoppingItems({
             : vDays;
         if (groupDays <= 0) continue;
 
-        final chosenSet = gCfg.optionIds.toSet();
-        final chosenOptions = [
-          for (final opt in group.options)
-            if (chosenSet.contains(opt.id)) opt,
-        ];
+        final chosenOptions = _chosenOptions(group, gCfg);
         if (chosenOptions.isEmpty) continue;
 
-        final distribution = distributeDaysAcrossOptions(
-          groupDays,
-          chosenOptions.length,
+        final distribution = groupOptionDays(
+          group: group,
+          config: gCfg,
+          groupDays: groupDays,
         );
         for (var i = 0; i < chosenOptions.length; i++) {
           final optDays = distribution[i];
           if (optDays <= 0) continue;
-          final option = chosenOptions[i];
-          for (final item in option.items) {
+          for (final item in chosenOptions[i].items) {
             final food = plan.foods[item.foodId];
             if (food == null) continue;
-            if (food.purchase.adLibitum) {
-              adLibitumDays[food.id] = (adLibitumDays[food.id] ?? 0) + optDays;
+            if (food.purchase.adLibitum && !generic.containsKey(food.id)) {
+              out.adLibitumDays[food.id] =
+                  (out.adLibitumDays[food.id] ?? 0) + optDays;
             } else {
-              consumptionGrams[food.id] =
-                  (consumptionGrams[food.id] ?? 0.0) + optDays * item.grams;
+              out.grams[food.id] =
+                  (out.grams[food.id] ?? 0.0) + optDays * item.grams;
             }
           }
         }
       }
     }
   }
+  return out;
+}
+
+/// Products chosen for generic [food]: the saved choice (unknown ids ignored)
+/// or the defaults. Empty for a concrete food.
+List<String> resolveMarketChoices({
+  required PlanDoc plan,
+  required ShoppingConfig config,
+  required PlanFood food,
+}) {
+  final family = detectMarketFamily(food);
+  if (family == null) return const [];
+  final saved = config.marketChoices[food.id];
+  if (saved != null) {
+    final ids = [
+      for (final id in marketFamilies[family]!.productIds)
+        if (saved.contains(id)) id,
+    ];
+    if (ids.isNotEmpty) return ids;
+  }
+  return defaultMarketChoices(plan, food, family);
+}
+
+/// A generic plan food the configuration consumes.
+class MarketFoodNeed {
+  const MarketFoodNeed({
+    required this.food,
+    required this.family,
+    required this.consumedGrams,
+    required this.choices,
+  });
+
+  final PlanFood food;
+  final MarketFamily family;
+
+  /// Total grams (ml for juice) the plan eats over the period.
+  final double consumedGrams;
+  final List<String> choices;
+}
+
+/// Generic foods consumed by [config], in plan food order.
+List<MarketFoodNeed> marketFoodsInUse({
+  required PlanDoc plan,
+  required ShoppingConfig config,
+}) {
+  final generic = _genericFoods(plan);
+  final consumption = _collectConsumption(plan, config, generic);
+  return [
+    for (final entry in generic.entries)
+      if ((consumption.grams[entry.key] ?? 0) > 0)
+        MarketFoodNeed(
+          food: plan.foods[entry.key]!,
+          family: entry.value,
+          consumedGrams: consumption.grams[entry.key]!,
+          choices: resolveMarketChoices(
+            plan: plan,
+            config: config,
+            food: plan.foods[entry.key]!,
+          ),
+        ),
+  ];
+}
+
+double _portionGrams(PlanFood food) {
+  final purchase = food.purchase;
+  if (normalizeText(purchase.unit ?? '') == 'porcao' &&
+      (purchase.gramsPerUnit ?? 0) > 0) {
+    return purchase.gramsPerUnit!;
+  }
+  return marketDefaultPortionGrams;
+}
+
+int _ceilPositive(double value) {
+  final n = (value - shoppingFloatTolerance).ceil();
+  return n < 1 ? 1 : n;
+}
+
+/// Adds the need of generic [food] to [need], in each product's own measure
+/// (units when the product is counted, grams when bought by weight).
+void _allocateMarket({
+  required PlanFood food,
+  required MarketFamily family,
+  required double consumed,
+  required List<String> choices,
+  required Map<String, double> need,
+}) {
+  if (choices.isEmpty || consumed <= 0) return;
+  final products = [for (final id in choices) marketProducts[id]!];
+  void addGrams(MarketProduct p, double grams) {
+    need[p.id] =
+        (need[p.id] ?? 0) + (p.isUnit ? grams / p.gramsPerUnit! : grams);
+  }
+
+  switch (family) {
+    case MarketFamily.fruta:
+      final portions = _ceilPositive(consumed / _portionGrams(food));
+      final split = distributeDaysAcrossOptions(portions, products.length);
+      for (var i = 0; i < products.length; i++) {
+        final p = products[i];
+        final share = split[i];
+        if (share <= 0) continue;
+        need[p.id] =
+            (need[p.id] ?? 0) +
+            (p.isUnit
+                ? share * (p.unitsPerPortion ?? 1)
+                : share * (p.gramsPerPortion ?? marketDefaultPortionGrams));
+      }
+    case MarketFamily.suco:
+      for (final p in products) {
+        addGrams(p, consumed / products.length * (p.juiceGramsPerMl ?? 1));
+      }
+    case MarketFamily.legumes:
+    case MarketFamily.salada:
+    case MarketFamily.boi:
+    case MarketFamily.peixe:
+      final each = consumed * food.purchase.rawFactor / products.length;
+      for (final p in products) {
+        addGrams(p, each);
+      }
+  }
+}
+
+ShoppingItem _marketItem(MarketProduct p, double need, String aisle) {
+  final item = ShoppingItem()
+    ..foodId = '$marketIdPrefix${p.id}'
+    ..name = p.name
+    ..aisle = aisle
+    ..adLibitum = false
+    ..checked = false;
+  if (p.isUnit) {
+    final units = _ceilPositive(need);
+    item
+      ..quantity = units.toDouble()
+      ..unit = p.unit
+      ..grams = units * p.gramsPerUnit!;
+  } else {
+    item.grams = (_ceilPositive(need / 50.0) * 50).toDouble();
+  }
+  return item;
+}
+
+int _compareShoppingItems(ShoppingItem a, ShoppingItem b) {
+  final aisleCmp = shoppingAisleOrder
+      .indexOf(normalizeAisle(a.aisle))
+      .compareTo(shoppingAisleOrder.indexOf(normalizeAisle(b.aisle)));
+  if (aisleCmp != 0) return aisleCmp;
+  return normalizeText(a.name).compareTo(normalizeText(b.name));
+}
+
+/// Pure calculation of shopping list items per spec §7.3:
+/// 1. Distributes each group's days across chosen options (evenly, or by the
+///    group's `optionDays`).
+/// 2. Sums consumption `dias * grams` per food across all meals (omitting 0).
+/// 3. Generic foods ("Fruta", "Legumes") become concrete products, summed per
+///    product across foods (`market:<id>` items).
+/// 4. Multiplies summed consumption by `raw_factor` only after summing.
+/// 5. Applies unit ceiling (with `1e-6` float tolerance), 50 g step ceiling,
+///    package ceiling, or `ad_libitum` (no quantity when consumed in >= 1 day).
+List<ShoppingItem> buildShoppingItems({
+  required PlanDoc plan,
+  required ShoppingConfig config,
+}) {
+  final generic = _genericFoods(plan);
+  final consumption = _collectConsumption(plan, config, generic);
+  final consumptionGrams = consumption.grams;
+  final adLibitumDays = consumption.adLibitumDays;
 
   final items = <ShoppingItem>[];
+  final marketNeed = <String, double>{};
+  final marketAisle = <String, String>{};
   final involvedFoodIds = <String>{
     ...consumptionGrams.keys,
     ...adLibitumDays.keys,
@@ -726,6 +1181,29 @@ List<ShoppingItem> buildShoppingItems({
     if (food == null) continue;
     final purchase = food.purchase;
     final aisle = normalizeAisle(purchase.aisle);
+    final family = generic[foodId];
+
+    if (family != null) {
+      final choices = resolveMarketChoices(
+        plan: plan,
+        config: config,
+        food: food,
+      );
+      _allocateMarket(
+        food: food,
+        family: family,
+        consumed: consumptionGrams[foodId] ?? 0.0,
+        choices: choices,
+        need: marketNeed,
+      );
+      for (final id in choices) {
+        marketAisle.putIfAbsent(
+          id,
+          () => marketFamilies[family]!.aisle ?? aisle,
+        );
+      }
+      continue;
+    }
 
     if (purchase.adLibitum) {
       if ((adLibitumDays[foodId] ?? 0) < 1) continue;
@@ -747,10 +1225,32 @@ List<ShoppingItem> buildShoppingItems({
     if (consumed <= 0) continue;
 
     final purchaseGrams = consumed * purchase.rawFactor;
-    if (purchase.unit != null && purchase.gramsPerUnit != null) {
+    final pack = marketPackFor(food);
+    if (pack != null) {
+      final double needGrams;
+      final int packs;
+      if (pack.eggs) {
+        final eggs = _ceilPositive(purchaseGrams / purchase.gramsPerUnit!);
+        packs = _ceilPositive(eggs * marketEggGrams / pack.grams);
+        needGrams = eggs * marketEggGrams;
+      } else {
+        packs = _ceilPositive(purchaseGrams / pack.grams);
+        needGrams = purchaseGrams;
+      }
+      items.add(
+        ShoppingItem()
+          ..foodId = food.id
+          ..name = pack.name ?? food.name
+          ..aisle = aisle
+          ..grams = needGrams
+          ..quantity = packs.toDouble()
+          ..unit = pack.unit
+          ..adLibitum = false
+          ..checked = false,
+      );
+    } else if (purchase.unit != null && purchase.gramsPerUnit != null) {
       final rawUnits = purchaseGrams / purchase.gramsPerUnit!;
-      final ceiledUnits = (rawUnits - shoppingFloatTolerance).ceil();
-      final finalUnits = ceiledUnits < 1 ? 1 : ceiledUnits;
+      final finalUnits = _ceilPositive(rawUnits);
       items.add(
         ShoppingItem()
           ..foodId = food.id
@@ -763,8 +1263,8 @@ List<ShoppingItem> buildShoppingItems({
           ..checked = false,
       );
     } else {
-      final steps = (purchaseGrams / 50.0 - shoppingFloatTolerance).ceil();
-      final roundedGrams = ((steps < 1 ? 1 : steps) * 50).toDouble();
+      final roundedGrams = (_ceilPositive(purchaseGrams / 50.0) * 50)
+          .toDouble();
       items.add(
         ShoppingItem()
           ..foodId = food.id
@@ -779,15 +1279,124 @@ List<ShoppingItem> buildShoppingItems({
     }
   }
 
-  items.sort((a, b) {
-    final aisleCmp = shoppingAisleOrder
-        .indexOf(normalizeAisle(a.aisle))
-        .compareTo(shoppingAisleOrder.indexOf(normalizeAisle(b.aisle)));
-    if (aisleCmp != 0) return aisleCmp;
-    return normalizeText(a.name).compareTo(normalizeText(b.name));
-  });
+  for (final entry in marketNeed.entries) {
+    if (entry.value <= 0) continue;
+    items.add(
+      _marketItem(
+        marketProducts[entry.key]!,
+        entry.value,
+        marketAisle[entry.key] ?? 'hortifruti',
+      ),
+    );
+  }
 
+  items.sort(_compareShoppingItems);
   return items;
+}
+
+/// Recalculates a saved list after the market choices changed from
+/// [oldConfig] to [newConfig], without losing the rest of [items]:
+/// manual items stay, recalculated plan items keep `checked`, plan items the
+/// new calculation drops leave, and new ones enter unless the old calculation
+/// already had them (the user removed those from the list).
+List<ShoppingItem> replaceMarketChoices({
+  required PlanDoc plan,
+  required ShoppingConfig oldConfig,
+  required ShoppingConfig newConfig,
+  required List<ShoppingItem> items,
+}) {
+  final oldIds = {
+    for (final i in buildShoppingItems(plan: plan, config: oldConfig)) i.foodId,
+  };
+  // A list saved before the catalog still has the generic food itself: it never
+  // had market items, so none of them counts as removed by the user.
+  final generic = _genericFoods(plan);
+  if (items.any((i) => generic.containsKey(i.foodId))) {
+    oldIds.removeWhere((id) => id!.startsWith(marketIdPrefix));
+  }
+  final checkedById = <String, bool>{
+    for (final i in items)
+      if (i.foodId != null) i.foodId!: i.checked,
+  };
+
+  final result = <ShoppingItem>[];
+  for (final item in buildShoppingItems(plan: plan, config: newConfig)) {
+    final id = item.foodId!;
+    final inList = checkedById.containsKey(id);
+    if (!inList && oldIds.contains(id)) continue;
+    item.checked = checkedById[id] ?? false;
+    result.add(item);
+  }
+  for (final item in items) {
+    if (item.foodId != null) continue;
+    result.add(
+      ShoppingItem()
+        ..foodId = null
+        ..name = item.name
+        ..aisle = item.aisle
+        ..grams = item.grams
+        ..quantity = item.quantity
+        ..unit = item.unit
+        ..adLibitum = item.adLibitum
+        ..checked = item.checked,
+    );
+  }
+  return result;
+}
+
+/// What the plan asks of generic food [foodId], e.g. `28 porções em 7 dias,
+/// 4 por dia` or `2,1 kg em 7 dias`. Null when the food is not consumed.
+String? describeMarketNeed({
+  required PlanDoc plan,
+  required ShoppingConfig config,
+  required String foodId,
+}) {
+  final food = plan.foods[foodId];
+  final family = food == null ? null : detectMarketFamily(food);
+  final consumed = _collectConsumption(
+    plan,
+    config,
+    _genericFoods(plan),
+  ).grams[foodId];
+  if (food == null || family == null || consumed == null || consumed <= 0) {
+    return null;
+  }
+  final period = '${config.days} ${config.days == 1 ? 'dia' : 'dias'}';
+  switch (family) {
+    case MarketFamily.fruta:
+      final portions = _ceilPositive(consumed / _portionGrams(food));
+      final label = '$portions ${portions == 1 ? 'porção' : 'porções'}';
+      if (config.days == 1) return '$label em $period';
+      return '$label em $period, ${_formatNumberPt(portions / config.days)} por dia';
+    case MarketFamily.suco:
+      return '${_formatMl(consumed)} em $period';
+    case MarketFamily.legumes:
+    case MarketFamily.salada:
+    case MarketFamily.boi:
+    case MarketFamily.peixe:
+      return '${formatGramsForShopping(consumed * food.purchase.rawFactor)} em $period';
+  }
+}
+
+/// Quantity label (e.g. `7 unidades`) per product id in [productIds] if
+/// generic food [foodId] used exactly those products, with the rest of
+/// [config] unchanged.
+Map<String, String> previewMarketQuantities({
+  required PlanDoc plan,
+  required ShoppingConfig config,
+  required String foodId,
+  required List<String> productIds,
+}) {
+  final items = buildShoppingItems(
+    plan: plan,
+    config: config.withMarketChoice(foodId, productIds),
+  );
+  return {
+    for (final item in items)
+      if (item.foodId!.startsWith(marketIdPrefix))
+        item.foodId!.substring(marketIdPrefix.length):
+            formatShoppingItemQuantity(item),
+  };
 }
 
 /// Clones manual items (`foodId == null`) from [previousList] with
@@ -888,6 +1497,28 @@ String formatShoppingItemQuantity(ShoppingItem item) {
   return '';
 }
 
+/// Second line of a list row (`o plano usa 300 g`, `cerca de 900 g`), or
+/// `null` for manual items, by-weight items and items counted as in the plan.
+String? formatShoppingItemDetail(ShoppingItem item) {
+  final id = item.foodId;
+  final unit = item.unit;
+  final grams = item.grams;
+  if (id == null || item.adLibitum || unit == null || grams == null) {
+    return null;
+  }
+  if (id.startsWith(marketIdPrefix)) {
+    return 'cerca de ${formatGramsForShopping(grams)}';
+  }
+  if (unit == 'dúzia') {
+    final eggs = (grams / marketEggGrams).round();
+    return 'o plano usa $eggs ${eggs == 1 ? 'ovo' : 'ovos'}';
+  }
+  if (marketPackUnits.contains(unit)) {
+    return 'o plano usa ${formatGramsForShopping(grams)}';
+  }
+  return null;
+}
+
 /// Formats a human-readable date range label, e.g. `29/12 a 04/01 · 7 dias`.
 String formatShoppingPeriod(DateTime startsOn, int days) {
   final start = _formatDayMonth(startsOn);
@@ -913,10 +1544,13 @@ String formatShoppingListForShare(ShoppingList list) {
       final item = entry.item;
       final mark = item.checked ? 'x' : ' ';
       final qty = formatShoppingItemQuantity(item);
+      final detail = formatShoppingItemDetail(item);
       if (qty.isEmpty) {
         buffer.writeln('- [$mark] ${item.name}');
       } else {
-        buffer.writeln('- [$mark] ${item.name} — $qty');
+        buffer.writeln(
+          '- [$mark] ${item.name} — $qty${detail == null ? '' : ' ($detail)'}',
+        );
       }
     }
   }
@@ -993,6 +1627,11 @@ String _formatNumberPt(double value) {
 
 String _pluralizeUnit(String unit, double qty) {
   if (qty <= 1.0 + 1e-6) return unit;
+  // "pacote de 1 kg" -> "pacotes de 1 kg"
+  final of = unit.indexOf(' de ');
+  if (of > 0) {
+    return '${_pluralizeUnit(unit.substring(0, of), qty)}${unit.substring(of)}';
+  }
   final lower = unit.toLowerCase();
   if (_nonPluralizedUnitAbbrevs.contains(lower)) return unit;
   if (lower.endsWith('s')) return unit;
@@ -1003,6 +1642,12 @@ String _pluralizeUnit(String unit, double qty) {
     return '${unit}s';
   }
   return unit;
+}
+
+String _formatMl(double ml) {
+  final rounded = ml.round();
+  if (rounded < 1000) return '$rounded ml';
+  return '${_formatNumberPt(rounded / 1000)} l';
 }
 
 String _formatIsoDate(DateTime dt) {

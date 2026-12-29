@@ -563,6 +563,10 @@ void main() {
               activePlanRecordProvider.overrideWith(
                 (ref) => Stream.value(null),
               ),
+              // A live Isar watch hangs inside testWidgets.
+              mealByIdProvider(
+                savedMeal.id,
+              ).overrideWith((ref) => Stream.value(savedMeal)),
             ],
             child: MaterialApp(
               home: Scaffold(body: MealDetailSheet(meal: savedMeal)),

@@ -11,10 +11,9 @@ import '../../../core/gemini/api_key_storage.dart' as gemini;
 import '../../../core/gemini/decision_service.dart';
 import '../../../core/gemini/gemini_service.dart' as gemini;
 import '../../../core/utils/text_normalization.dart';
+import '../../plan/logic/active_plan_loader.dart';
 import '../../plan/logic/plan_logic.dart';
-import '../../plan/logic/plan_parser.dart';
 import '../../plan/logic/plan_recognition.dart';
-import '../../plan/models/meal_plan.dart';
 import '../models/meal.dart';
 
 typedef ApiKeyLoader = Future<String?> Function();
@@ -97,12 +96,7 @@ class QueueProcessor {
     required String apiKey,
     required Meal meal,
   }) async {
-    final record = await db.mealPlans
-        .filter()
-        .isActiveEqualTo(true)
-        .findFirst();
-    if (record == null) return null;
-    final plan = parsePlanJson(record.sourceJson).doc;
+    final plan = await loadActivePlanDoc(db);
     if (plan == null) return null;
     final questions = buildPlanQuestions(plan);
     if (questions.isEmpty) return null;
@@ -381,7 +375,10 @@ class QueueProcessor {
     Meal meal, {
     MealStatus expected = MealStatus.processing,
   }) => db.writeTxn(() async {
-    if ((await db.meals.get(meal.id))?.status != expected) return false;
+    final stored = await db.meals.get(meal.id);
+    if (stored == null || stored.status != expected) return false;
+    // The user may have corrected the meal time meanwhile.
+    meal.capturedAt = stored.capturedAt;
     await db.meals.put(meal);
     return true;
   });
@@ -473,9 +470,12 @@ class QueueProcessor {
     await db.writeTxn(() async {
       if (_paused || _epoch != runEpoch) return;
       // Discarded or changed meanwhile.
-      if (!await _isProcessing(db, meal.id)) return;
+      final stored = await db.meals.get(meal.id);
+      if (stored == null || stored.status != MealStatus.processing) return;
 
       meal
+        // The user may have corrected the meal time meanwhile.
+        ..capturedAt = stored.capturedAt
         ..kcalMin = result.kcalMin
         ..kcalMax = result.kcalMax
         ..kcalPoint = result.kcalPoint

@@ -95,6 +95,33 @@ class ShoppingListNotifier extends _$ShoppingListNotifier {
     return saved;
   }
 
+  /// Changes the products bought for generic food [foodId] and recalculates the
+  /// list, keeping manual, checked and removed items (`replaceMarketChoices`).
+  Future<void> updateMarketChoice({
+    required PlanDoc plan,
+    required String foodId,
+    required List<String> productIds,
+    int? listId,
+  }) async {
+    await isar.writeTxn(() async {
+      final list = await _resolveTargetList(listId);
+      if (list == null) return;
+      final config = shoppingConfigForList(plan: plan, list: list);
+      if (config == null) return;
+      final next = config.withMarketChoice(foodId, productIds);
+      list
+        ..items = replaceMarketChoices(
+          plan: plan,
+          oldConfig: config,
+          newConfig: next,
+          items: list.items,
+        )
+        ..configJson = next.toJsonString();
+      await isar.shoppingLists.put(list);
+    });
+    ref.invalidateSelf();
+  }
+
   /// Toggles the `checked` flag of item at [index] and persists immediately
   /// using `List.of(list.items)` (required for Isar `@embedded` lists).
   Future<void> toggleItem(int index, {int? listId}) async {
@@ -169,6 +196,18 @@ class ShoppingListNotifier extends _$ShoppingListNotifier {
       if (list == null || index < 0 || index >= list.items.length) return;
       final updated = List<ShoppingItem>.of(list.items)..removeAt(index);
       list.items = updated;
+      await isar.shoppingLists.put(list);
+    });
+    ref.invalidateSelf();
+  }
+
+  /// Undoes [removeItem]: puts [item] back at [index].
+  Future<void> restoreItem(int index, ShoppingItem item, {int? listId}) async {
+    await isar.writeTxn(() async {
+      final list = await _resolveTargetList(listId);
+      if (list == null) return;
+      list.items = List<ShoppingItem>.of(list.items)
+        ..insert(index.clamp(0, list.items.length), _cloneShoppingItem(item));
       await isar.shoppingLists.put(list);
     });
     ref.invalidateSelf();

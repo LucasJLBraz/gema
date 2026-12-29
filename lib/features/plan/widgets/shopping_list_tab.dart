@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../logic/market_catalog.dart';
 import '../logic/plan_logic.dart';
 import '../logic/shopping_list_logic.dart';
 import '../models/meal_plan.dart';
 import '../models/shopping_list.dart';
 import '../providers/shopping_list_provider.dart';
+import 'market_picker_sheet.dart';
 import 'shopping_config_sheet.dart';
 
 class ShoppingListTab extends ConsumerWidget {
@@ -33,6 +35,31 @@ class ShoppingListTab extends ConsumerWidget {
     await SharePlus.instance.share(
       ShareParams(text: text, subject: 'GEMA — Lista de mercado'),
     );
+  }
+
+  Future<void> _removeWithUndo(
+    BuildContext context,
+    WidgetRef ref,
+    ShoppingList list,
+    IndexedShoppingItem entry,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notifier = ref.read(shoppingListNotifierProvider.notifier);
+    await notifier.removeItem(entry.index, listId: list.id);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${entry.item.name}: fora da lista.'),
+          duration: const Duration(seconds: 6),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () =>
+                notifier.restoreItem(entry.index, entry.item, listId: list.id),
+          ),
+        ),
+      );
   }
 
   Future<void> _handleRedoList(BuildContext context, ShoppingList list) async {
@@ -68,6 +95,30 @@ class ShoppingListTab extends ConsumerWidget {
       previousList: list,
       preserveManualItems: true,
     );
+  }
+
+  Future<void> _swapProducts(
+    BuildContext context,
+    WidgetRef ref,
+    ShoppingList list,
+    ShoppingConfig config,
+    PlanFood food,
+  ) async {
+    final ids = await showMarketPickerSheet(
+      context,
+      plan: plan,
+      config: config,
+      food: food,
+    );
+    if (ids == null) return;
+    await ref
+        .read(shoppingListNotifierProvider.notifier)
+        .updateMarketChoice(
+          plan: plan,
+          foodId: food.id,
+          productIds: ids,
+          listId: list.id,
+        );
   }
 
   Future<void> _showAddManualItemSheet(
@@ -163,6 +214,27 @@ class ShoppingListTab extends ConsumerWidget {
     final totalCount = list.items.length;
     final checkedCount = list.items.where((i) => i.checked).length;
 
+    // Generic foods of the plan this list was made from, by aisle.
+    final config = shoppingConfigForList(plan: plan, list: list);
+    final needs = config == null
+        ? const <MarketFoodNeed>[]
+        : marketFoodsInUse(plan: plan, config: config);
+    String aisleOf(MarketFoodNeed need) => normalizeAisle(
+      marketFamilies[need.family]!.aisle ?? need.food.purchase.aisle,
+    );
+    String actionLabel(MarketFoodNeed need) {
+      final label = marketFamilies[need.family]!.actionLabel;
+      final repeated = needs.where((n) => n.family == need.family).length > 1;
+      return repeated ? '$label · ${need.food.name}' : label;
+    }
+
+    final byAisle = {for (final g in groups) g.aisle: g.items};
+    final aisles = [
+      for (final aisle in shoppingAisleOrder)
+        if (byAisle.containsKey(aisle) || needs.any((n) => aisleOf(n) == aisle))
+          aisle,
+    ];
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
       children: [
@@ -240,24 +312,46 @@ class ShoppingListTab extends ConsumerWidget {
               style: GemaTextStyles.body.copyWith(color: textSub),
               textAlign: TextAlign.center,
             ),
-          )
-        else
-          for (final group in groups) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-              child: Text(
-                group.label.toUpperCase(),
-                style: GemaTextStyles.caption.copyWith(color: textSub),
+          ),
+        for (final aisle in aisles) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Text(
+              aisleLabel(aisle).toUpperCase(),
+              style: GemaTextStyles.caption.copyWith(color: textSub),
+            ),
+          ),
+          if (needs.any((n) => aisleOf(n) == aisle))
+            // One line: the items matter more than the actions.
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final need in needs)
+                    if (aisleOf(need) == aisle)
+                      TextButton.icon(
+                        onPressed: () => _swapProducts(
+                          context,
+                          ref,
+                          list,
+                          config!,
+                          need.food,
+                        ),
+                        icon: const Icon(Icons.swap_horiz, size: 18),
+                        label: Text(actionLabel(need)),
+                      ),
+                ],
               ),
             ),
+          if (byAisle[aisle] case final items?)
             Card(
               margin: const EdgeInsets.only(bottom: 14),
               child: Column(
                 children: [
-                  for (var i = 0; i < group.items.length; i++) ...[
+                  for (var i = 0; i < items.length; i++) ...[
                     if (i > 0) const Divider(height: 1, indent: 16),
                     _ShoppingItemRow(
-                      entry: group.items[i],
+                      entry: items[i],
                       text: text,
                       textSub: textSub,
                       textDis: textDis,
@@ -268,16 +362,15 @@ class ShoppingListTab extends ConsumerWidget {
                       outline: outline,
                       onToggle: () => ref
                           .read(shoppingListNotifierProvider.notifier)
-                          .toggleItem(group.items[i].index, listId: list.id),
-                      onRemove: () => ref
-                          .read(shoppingListNotifierProvider.notifier)
-                          .removeItem(group.items[i].index, listId: list.id),
+                          .toggleItem(items[i].index, listId: list.id),
+                      onRemove: () =>
+                          _removeWithUndo(context, ref, list, items[i]),
                     ),
                   ],
                 ],
               ),
             ),
-          ],
+        ],
       ],
     );
   }
@@ -315,6 +408,7 @@ class _ShoppingItemRow extends StatelessWidget {
     final item = entry.item;
     final checked = item.checked;
     final quantityLabel = formatShoppingItemQuantity(item);
+    final detail = formatShoppingItemDetail(item);
 
     return InkWell(
       key: ValueKey('shopping-item-${entry.index}'),
@@ -392,11 +486,19 @@ class _ShoppingItemRow extends StatelessWidget {
                       Text(
                         quantityLabel,
                         style: GemaTextStyles.dataMono.copyWith(
-                          color: checked ? textDis : textSub,
-                          fontSize: 12,
+                          color: checked ? textDis : primary,
+                          fontSize: 14,
                           decoration: checked
                               ? TextDecoration.lineThrough
                               : null,
+                        ),
+                      ),
+                    if (detail != null)
+                      Text(
+                        detail,
+                        style: GemaTextStyles.caption.copyWith(
+                          color: checked ? textDis : textSub,
+                          letterSpacing: 0,
                         ),
                       ),
                   ],

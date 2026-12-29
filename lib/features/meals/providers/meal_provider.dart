@@ -10,6 +10,7 @@ import '../../../core/time/current_day_provider.dart';
 import '../../plan/logic/plan_logic.dart';
 import '../../plan/models/meal_plan.dart';
 import '../../reminders/providers/reminder_provider.dart';
+import '../logic/meal_time.dart';
 import '../models/meal.dart';
 
 part 'meal_provider.g.dart';
@@ -24,6 +25,7 @@ Stream<List<Meal>> todayMeals(TodayMealsRef ref) {
       .filter()
       .capturedAtBetween(today, tomorrow, includeUpper: false)
       .sortByCapturedAt()
+      .thenByCreatedAt()
       .watch(fireImmediately: true);
 }
 
@@ -35,6 +37,7 @@ Stream<List<Meal>> mealsForDay(MealsForDayRef ref, DateTime day) {
       .filter()
       .capturedAtBetween(start, end, includeUpper: false)
       .sortByCapturedAt()
+      .thenByCreatedAt()
       .watch(fireImmediately: true);
 }
 
@@ -286,6 +289,28 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     });
     if (requeued) ref.invalidateSelf();
     return requeued;
+  }
+
+  /// Sets when meal [mealId] was eaten; a new day moves it between day lists.
+  /// Returns false, changing nothing, for a future time or a missing meal.
+  /// The meal is re-read inside the transaction: the queue may be finishing
+  /// its estimate, and a copy loaded earlier would undo that.
+  Future<bool> updateCapturedAt(int mealId, DateTime eatenAt) async {
+    if (!isValidMealTime(eatenAt, ref.read(clockProvider)())) return false;
+    final updated = await isar.writeTxn(() async {
+      final meal = await isar.meals.get(mealId);
+      if (meal == null) return false;
+      meal
+        ..capturedAt = eatenAt
+        ..updatedAt = DateTime.now();
+      await isar.meals.put(meal);
+      return true;
+    });
+    if (updated) {
+      ref.invalidateSelf();
+      await ref.read(notificationServiceProvider).syncAllRemindersSafe();
+    }
+    return updated;
   }
 
   Future<void> updateKcalPoint(int mealId, int newKcal) async {

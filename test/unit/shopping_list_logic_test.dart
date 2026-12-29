@@ -91,7 +91,11 @@ void main() {
       final items = buildShoppingItems(plan: doc, config: config);
       final byFoodId = {for (final i in items) i.foodId!: i};
 
-      expect(byFoodId.keys, containsAll(['pao', 'ovo', 'frango', 'salada']));
+      // "Folhas" is a generic salad: it becomes a concrete product.
+      expect(
+        byFoodId.keys,
+        containsAll(['pao', 'ovo', 'frango', 'market:alface']),
+      );
       expect(byFoodId, hasLength(4));
 
       // Pão: 7 × 50 g ÷ 50 g = 7 unidades
@@ -101,12 +105,13 @@ void main() {
       expect(pao.unit, 'unidade');
       expect(formatShoppingItemQuantity(pao), '7 unidades');
 
-      // Ovo: 7 × 100 g ÷ 50 g = 14 unidades
+      // Ovo: 7 × 100 g ÷ 50 g = 14 ovos -> 2 dúzias
       final ovo = byFoodId['ovo']!;
       expect(ovo.aisle, 'laticinios');
-      expect(ovo.quantity, 14);
-      expect(ovo.unit, 'unidade');
-      expect(formatShoppingItemQuantity(ovo), '14 unidades');
+      expect(ovo.quantity, 2);
+      expect(ovo.unit, 'dúzia');
+      expect(formatShoppingItemQuantity(ovo), '2 dúzias');
+      expect(formatShoppingItemDetail(ovo), 'o plano usa 14 ovos');
 
       // Frango: 7 × 120 g × 1,5 = 1.260 g -> 1.300 g -> 1,3 kg
       final frango = byFoodId['frango']!;
@@ -116,13 +121,12 @@ void main() {
       expect(frango.unit, isNull);
       expect(formatShoppingItemQuantity(frango), '1,3 kg');
 
-      // Folhas: à vontade sem quantidade
-      final salada = byFoodId['salada']!;
+      // Folhas (ad libitum, 80 g estimados): 560 g de alface = 3 pés
+      final salada = byFoodId['market:alface']!;
       expect(salada.aisle, 'hortifruti');
-      expect(salada.adLibitum, isTrue);
-      expect(salada.grams, isNull);
-      expect(salada.quantity, isNull);
-      expect(formatShoppingItemQuantity(salada), 'à vontade');
+      expect(salada.adLibitum, isFalse);
+      expect(salada.quantity, 3);
+      expect(formatShoppingItemQuantity(salada), '3 pés');
     });
 
     test(
@@ -149,8 +153,12 @@ void main() {
         final items = buildShoppingItems(plan: doc, config: rotatedConfig);
         final byFoodId = {for (final i in items) i.foodId!: i};
 
-        // Ovos (index 0 in JSON): 4 days × 100 g = 400 g -> 8 unidades
-        expect(byFoodId['ovo']!.quantity, 8);
+        // Ovos (index 0 in JSON): 4 days × 100 g = 400 g -> 8 ovos -> 1 dúzia
+        expect(byFoodId['ovo']!.quantity, 1);
+        expect(
+          formatShoppingItemDetail(byFoodId['ovo']!),
+          'o plano usa 8 ovos',
+        );
         // Frango: Café (index 1 in JSON: 3 days × 30 g = 90 g) + Jantar (7 × 120 g = 840 g)
         // Total consumed = 930 g; purchase = 930 × 1.5 = 1395 g -> ceil to 50 g = 1400 g -> 1,4 kg
         expect(byFoodId['frango']!.grams, 1400);
@@ -186,8 +194,8 @@ void main() {
         // Frango: 4 × 120 g × 1.5 = 720 g -> ceil 50 g = 750 g
         expect(byFoodId['frango']!.grams, 750);
         expect(formatShoppingItemQuantity(byFoodId['frango']!), '750 g');
-        // Folhas: consumed 4 days >= 1 -> à vontade
-        expect(byFoodId['salada']!.adLibitum, isTrue);
+        // Folhas: 4 days × 80 g = 320 g de alface -> 2 pés
+        expect(byFoodId['market:alface']!.quantity, 2);
       },
     );
   });
@@ -196,7 +204,7 @@ void main() {
     test('rounds only AFTER summing across meals (both weight and unit)', () {
       final doc = _docWithCustomFoodsAndSlots(
         foods: {
-          'arroz': _makeFood('arroz', 'Arroz', rawFactor: 1.0),
+          'arroz': _makeFood('arroz', 'Quinoa', rawFactor: 1.0),
           'iogurte': _makeFood(
             'iogurte',
             'Iogurte',
