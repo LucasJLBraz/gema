@@ -14,6 +14,7 @@ class DescribeMealSheet extends ConsumerStatefulWidget {
     this.planRef,
     this.planSlotId,
     this.returnTo,
+    this.initialText,
   });
 
   final DateTime? eatenAt;
@@ -21,12 +22,15 @@ class DescribeMealSheet extends ConsumerStatefulWidget {
   final String? planSlotId;
   final String? returnTo;
 
+  /// Text shared from another app.
+  final String? initialText;
+
   @override
   ConsumerState<DescribeMealSheet> createState() => _DescribeMealSheetState();
 }
 
 class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
-  final _ctrl = TextEditingController();
+  late final _ctrl = TextEditingController(text: widget.initialText);
   final _stt = SpeechToText();
   bool _sttAvailable = false;
   bool _listening = false;
@@ -127,117 +131,119 @@ class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
         color: surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white24 : Colors.black12,
-                borderRadius: BorderRadius.circular(2),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white24 : Colors.black12,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Descrever refeição',
-            style: GemaTextStyles.headline.copyWith(
-              color: isDark ? GemaColors.darkText : GemaColors.lightText,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Diga o que comeu. O app compara com o plano ou estima as calorias.',
-            style: GemaTextStyles.body.copyWith(color: textSub),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _ctrl,
-            autofocus: true,
-            maxLines: 4,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText:
-                  'Ex: uma laranja, 2 ovos mexidos com manteiga e café com leite',
-              hintStyle: GemaTextStyles.body.copyWith(color: textSub),
-              filled: true,
-              fillColor: surfaceVar,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+            const SizedBox(height: 16),
+            Text(
+              'Descrever refeição',
+              style: GemaTextStyles.headline.copyWith(
+                color: isDark ? GemaColors.darkText : GemaColors.lightText,
               ),
-              contentPadding: const EdgeInsets.all(14),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              if (_sttAvailable)
-                GestureDetector(
-                  onTap: _toggleListening,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _listening
-                          ? Colors.redAccent.withValues(alpha: 0.15)
-                          : surfaceVar,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: _listening
-                            ? Colors.redAccent
-                            : Colors.transparent,
-                        width: 1.5,
+            const SizedBox(height: 4),
+            Text(
+              'Diga o que comeu. O app compara com o plano ou estima as calorias.',
+              style: GemaTextStyles.body.copyWith(color: textSub),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText:
+                    'Ex: uma laranja, 2 ovos mexidos com manteiga e café com leite',
+                hintStyle: GemaTextStyles.body.copyWith(color: textSub),
+                filled: true,
+                fillColor: surfaceVar,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.all(14),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (_sttAvailable)
+                  GestureDetector(
+                    onTap: _toggleListening,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _listening ? Icons.mic : Icons.mic_none,
-                          size: 16,
-                          color: _listening ? Colors.redAccent : textSub,
+                      decoration: BoxDecoration(
+                        color: _listening
+                            ? Colors.redAccent.withValues(alpha: 0.15)
+                            : surfaceVar,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _listening
+                              ? Colors.redAccent
+                              : Colors.transparent,
+                          width: 1.5,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _listening ? 'Ouvindo…' : 'Falar',
-                          style: GemaTextStyles.label.copyWith(
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _listening ? Icons.mic : Icons.mic_none,
+                            size: 16,
                             color: _listening ? Colors.redAccent : textSub,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Text(
+                            _listening ? 'Ouvindo…' : 'Falar',
+                            style: GemaTextStyles.label.copyWith(
+                              color: _listening ? Colors.redAccent : textSub,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              const Spacer(),
-              FilledButton(
-                onPressed: canSubmit ? _submit : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: primary,
-                  foregroundColor: isDark
-                      ? const Color(0xFF2A1800)
-                      : Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
+                const Spacer(),
+                FilledButton(
+                  onPressed: canSubmit ? _submit : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: isDark
+                        ? const Color(0xFF2A1800)
+                        : Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
                   ),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Estimar'),
                 ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Estimar'),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
