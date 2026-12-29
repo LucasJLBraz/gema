@@ -112,7 +112,7 @@ class HomeScreen extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
-                                '⭐ Nível $level',
+                                'Nível $level',
                                 style: GemaTextStyles.label.copyWith(
                                   color: onPrimCont,
                                 ),
@@ -130,6 +130,9 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     const MorningWeightCard(),
                     const SizedBox(height: 20),
+
+                    // Next meal from active plan (renders nothing without plan)
+                    const NextMealPlanCard(),
 
                     // Progress card
                     Card(
@@ -173,18 +176,17 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 10),
 
-                    // Next meal from active plan (renders nothing without plan)
-                    const NextMealPlanCard(),
-
                     // Remaining + XP row
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Row(
                         children: [
                           Text(
-                            hasRange
-                                ? 'Restam ${(kcalTarget - totalKcalMax).clamp(0, 9999)}–${(kcalTarget - totalKcalMin).clamp(0, 9999)} kcal'
-                                : 'Restam ${(kcalTarget - totalKcal).clamp(0, 9999)} kcal',
+                            _remainingLabel(
+                              kcalTarget,
+                              totalKcal,
+                              hasRange ? (totalKcalMin, totalKcalMax) : null,
+                            ),
                             style: GemaTextStyles.body.copyWith(
                               color: isDark
                                   ? GemaColors.darkTextSub
@@ -209,7 +211,7 @@ class HomeScreen extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
-                                '⏳ Processando',
+                                'Analisando…',
                                 style: GemaTextStyles.caption.copyWith(
                                   color: isDark
                                       ? GemaColors.darkTextSub
@@ -276,6 +278,14 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
+/// Says when the target was passed, a case a plain "Restam 0" would hide.
+String _remainingLabel(int target, int total, (int, int)? range) {
+  if (total > target) return '${total - target} kcal acima da meta';
+  if (range == null) return 'Restam ${target - total} kcal';
+  final (min, max) = range;
+  return 'Restam ${(target - max).clamp(0, target)} a ${target - min} kcal';
+}
+
 class _ActionButtons extends StatelessWidget {
   const _ActionButtons({
     required this.primary,
@@ -300,7 +310,6 @@ class _ActionButtons extends StatelessWidget {
             label: const Text('Registrar refeição'),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              textStyle: GemaTextStyles.label.copyWith(fontSize: 14),
             ),
           ),
         ),
@@ -313,9 +322,9 @@ class _ActionButtons extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: primaryCont,
                   foregroundColor: onPrimCont,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
-                child: const Text('⚡ Quick Add'),
+                child: const _ActionLabel(Icons.bolt_outlined, 'Quick Add'),
               ),
             ),
             const SizedBox(width: 10),
@@ -325,9 +334,9 @@ class _ActionButtons extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: primaryCont,
                   foregroundColor: onPrimCont,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
-                child: const Text('✏️ Descrever'),
+                child: const _ActionLabel(Icons.edit_note, 'Descrever'),
               ),
             ),
             const SizedBox(width: 10),
@@ -337,9 +346,9 @@ class _ActionButtons extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: primaryCont,
                   foregroundColor: onPrimCont,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
-                child: const Text('📦 Barcode'),
+                child: const _ActionLabel(Icons.qr_code_scanner, 'Código'),
               ),
             ),
           ],
@@ -362,4 +371,20 @@ class _ActionButtons extends StatelessWidget {
       builder: (_) => const DescribeMealSheet(),
     );
   }
+}
+
+class _ActionLabel extends StatelessWidget {
+  const _ActionLabel(this.icon, this.label);
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 20),
+      const SizedBox(height: 4),
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ],
+  );
 }

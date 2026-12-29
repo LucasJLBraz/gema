@@ -1,21 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/notifications/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/time/current_day_provider.dart';
 import '../../goals/providers/goal_provider.dart';
+import '../../meals/providers/meal_provider.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 import '../providers/plan_provider.dart';
 import '../widgets/import_plan_sheet.dart';
+import '../widgets/log_plan_slot.dart';
 import '../widgets/plan_slot_sheet.dart';
 import '../widgets/shopping_list_tab.dart';
 
 enum _PlanSegment { today, market, guidelines }
 
 class PlanScreen extends ConsumerStatefulWidget {
-  const PlanScreen({super.key, this.initialSlotId});
+  const PlanScreen({super.key, this.initialSlotId, this.ateOn});
 
+  /// Slot to open right away, when coming from a reminder.
   final String? initialSlotId;
+
+  /// Day (`yyyy-MM-dd`) of a reminder whose "Comi" action was tapped: the slot
+  /// is recorded directly instead of opened.
+  final String? ateOn;
 
   @override
   ConsumerState<PlanScreen> createState() => _PlanScreenState();
@@ -48,9 +58,21 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     if (match == null) return;
     _openedSlotId = targetId;
     final slotState = match;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // A reminder left in the tray since another day must not record today.
+    final recordNow =
+        !slotState.isLogged &&
+        widget.ateOn == isoDay(ref.read(clockProvider)());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      showPlanSlotSheet(
+      final router = GoRouter.maybeOf(context);
+      if (recordNow) {
+        await logPlanSlot(context, ref, plan: plan, slotState: slotState);
+        router?.go('/home');
+        return;
+      }
+      // Drops the query so the same reminder can open the slot again later.
+      router?.go('/plan');
+      await showPlanSlotSheet(
         context,
         plan: plan,
         slot: slotState.slot,
@@ -82,7 +104,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final slots = ref.watch(todayPlanSlotsProvider);
     final goal = ref.watch(activeGoalProvider).valueOrNull;
 
-    if (plan != null && slots.isNotEmpty) {
+    // On a cold start the plan loads before the meals. Acting then would use the
+    // default options and could record a slot twice.
+    final mealsReady =
+        !ref.watch(todayMealsProvider).isLoading &&
+        !ref.watch(planHistoricalMealsProvider).isLoading;
+    if (plan != null && slots.isNotEmpty && mealsReady) {
       _maybeOpenInitialSlot(plan, slots);
     }
 
@@ -245,18 +272,22 @@ class _SegmentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onPrimary = isDark ? const Color(0xFF2A1800) : Colors.white;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Center(
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
           child: Text(
             label,
-            style: GemaTextStyles.label.copyWith(
+            style: GemaTextStyles.button.copyWith(
               color: selected ? onPrimary : text,
             ),
           ),
@@ -404,6 +435,12 @@ class _SlotCard extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
+      shape: slotState.status == PlanSlotStatus.now
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: primary, width: 1.5),
+            )
+          : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () => showPlanSlotSheet(

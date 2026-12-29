@@ -10,6 +10,7 @@ import '../../meals/screens/describe_meal_sheet.dart';
 import '../../meals/widgets/quick_add_sheet.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
+import 'log_plan_slot.dart';
 
 /// Returns `true` when a meal was recorded. With [confirming], the sheet edits
 /// that AI-suggested meal in place of creating a new one.
@@ -216,13 +217,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
       final notifier = ref.read(mealQueueNotifierProvider.notifier);
       Navigator.of(context).pop(true);
       messenger?.showSnackBar(
-        SnackBar(
-          content: Text('${widget.slot.label} registrada.'),
-          action: SnackBarAction(
-            label: 'Desfazer',
-            onPressed: () => notifier.deleteMeal(mealId),
-          ),
-        ),
+        planLoggedSnackBar(widget.slot, () => notifier.deleteMeal(mealId)),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -270,7 +265,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               ),
               ListTile(
                 leading: const Icon(Icons.qr_code_scanner_outlined),
-                title: const Text('Barcode'),
+                title: const Text('Código de barras'),
                 onTap: () => Navigator.of(ctx).pop('barcode'),
               ),
             ],
@@ -520,64 +515,6 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                   const SizedBox(height: 14),
                 ],
 
-                // Totals summary card
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: surfaceVar,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _TotalCell(
-                            value: '~${totals.kcal}',
-                            label: 'kcal',
-                            valueColor: primary,
-                            labelColor: textSub,
-                          ),
-                          _TotalCell(
-                            value: '${totals.protein}g',
-                            label: 'prot',
-                            valueColor: isDark
-                                ? GemaColors.chartProteinDark
-                                : GemaColors.chartProteinLight,
-                            labelColor: textSub,
-                          ),
-                          _TotalCell(
-                            value: '${totals.carb}g',
-                            label: 'carb',
-                            valueColor: isDark
-                                ? GemaColors.chartCarbsDark
-                                : GemaColors.chartCarbsLight,
-                            labelColor: textSub,
-                          ),
-                          _TotalCell(
-                            value: '${totals.fat}g',
-                            label: 'gord',
-                            valueColor: isDark
-                                ? GemaColors.chartFatDark
-                                : GemaColors.chartFatLight,
-                            labelColor: textSub,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Valores estimados (~). Óleo de preparo e temperos não estão incluídos.',
-                        style: GemaTextStyles.micro.copyWith(
-                          color: textSub,
-                          letterSpacing: 0,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
                 // Horário field
                 InkWell(
                   onTap: _pickTime,
@@ -625,51 +562,117 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 18),
-
-                if (!_hasAnySelection) ...[
-                  Text(
-                    'Selecione pelo menos um item para registrar.',
-                    style: GemaTextStyles.body.copyWith(
-                      color: textSub,
-                      fontSize: 13,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 10),
-                ],
-
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _saving || !_hasAnySelection ? null : _register,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Registrar'),
+                const SizedBox(height: 12),
+                Text(
+                  'Valores estimados. Óleo de preparo e temperos não estão incluídos.',
+                  style: GemaTextStyles.caption.copyWith(
+                    color: textSub,
+                    letterSpacing: 0,
                   ),
                 ),
-                if (widget.confirming == null) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
+              ],
+            ),
+          ),
+          _buildFooter(isDark: isDark, totals: totals),
+        ],
+      ),
+    );
+  }
+
+  /// Always visible, so a reminder leads to a recorded meal without scrolling.
+  Widget _buildFooter({required bool isDark, required PlanTotals totals}) {
+    final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
+    final registerButton = ElevatedButton(
+      onPressed: _saving || !_hasAnySelection ? null : _register,
+      child: _saving
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Text('Registrar'),
+    );
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: isDark ? GemaColors.darkDivider : GemaColors.lightDivider,
+            ),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_hasAnySelection)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _TotalCell(
+                    value: '~${totals.kcal}',
+                    label: 'kcal',
+                    valueColor: isDark
+                        ? GemaColors.darkPrimary
+                        : GemaColors.lightPrimary,
+                    labelColor: textSub,
+                  ),
+                  _TotalCell(
+                    value: '${totals.protein}g',
+                    label: 'proteína',
+                    valueColor: isDark
+                        ? GemaColors.chartProteinDark
+                        : GemaColors.chartProteinLight,
+                    labelColor: textSub,
+                  ),
+                  _TotalCell(
+                    value: '${totals.carb}g',
+                    label: 'carboidrato',
+                    valueColor: isDark
+                        ? GemaColors.chartCarbsDark
+                        : GemaColors.chartCarbsLight,
+                    labelColor: textSub,
+                  ),
+                  _TotalCell(
+                    value: '${totals.fat}g',
+                    label: 'gordura',
+                    valueColor: isDark
+                        ? GemaColors.chartFatDark
+                        : GemaColors.chartFatLight,
+                    labelColor: textSub,
+                  ),
+                ],
+              )
+            else
+              Text(
+                'Selecione pelo menos um item para registrar.',
+                style: GemaTextStyles.body.copyWith(color: textSub),
+                textAlign: TextAlign.center,
+              ),
+            const SizedBox(height: 12),
+            if (widget.confirming != null)
+              registerButton
+            else
+              Row(
+                children: [
+                  Expanded(
                     child: OutlinedButton(
                       onPressed: _saving ? null : _showAteSomethingElse,
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        side: BorderSide(color: outline),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                       child: const Text('Comi outra coisa'),
                     ),
                   ),
+                  const SizedBox(width: 10),
+                  Expanded(child: registerButton),
                 ],
-              ],
-            ),
-          ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -769,12 +772,10 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                 onPressed: isOmitted ? null : () => _omitGroup(group),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 30),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(
                   isOmitted ? 'Omitido' : 'Não comi este item',
-                  style: GemaTextStyles.micro.copyWith(
+                  style: GemaTextStyles.label.copyWith(
                     color: isOmitted ? textSub : primary,
                     letterSpacing: 0,
                   ),
@@ -823,7 +824,8 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
       onTap: () => _toggleOption(group, option.id),
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? primaryCont : surfaceVar,
           borderRadius: BorderRadius.circular(12),
@@ -841,7 +843,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               children: [
                 Text(
                   option.label,
-                  style: GemaTextStyles.label.copyWith(
+                  style: GemaTextStyles.button.copyWith(
                     color: selected ? onPrimCont : text,
                   ),
                 ),
@@ -857,12 +859,13 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               ],
             ),
             if (infoText != null) ...[
-              const SizedBox(width: 4),
-              GestureDetector(
-                onTap: () => _showInfoDialog(option.label, infoText),
-                child: Icon(
+              IconButton(
+                tooltip: 'Detalhes de ${option.label}',
+                onPressed: () => _showInfoDialog(option.label, infoText),
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
                   Icons.info_outline,
-                  size: 16,
+                  size: 18,
                   color: selected ? onPrimCont : textSub,
                 ),
               ),

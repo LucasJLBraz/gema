@@ -59,74 +59,45 @@ class WaterStrip extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text:
-                          '💧 ${(currentMl / 1000).toStringAsFixed(2).replaceAll('.', ',')} L',
-                      style: GemaTextStyles.title.copyWith(color: text),
-                    ),
-                    TextSpan(
-                      text: ' de ${(goalMl / 1000).toStringAsFixed(1)} L',
-                      style: GemaTextStyles.body.copyWith(color: textSub),
-                    ),
-                  ],
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text:
+                            '${(currentMl / 1000).toStringAsFixed(2).replaceAll('.', ',')}\u00A0L',
+                        style: GemaTextStyles.title.copyWith(color: text),
+                      ),
+                      TextSpan(
+                        text:
+                            ' de\u00A0${(goalMl / 1000).toStringAsFixed(1).replaceAll('.', ',')}\u00A0L',
+                        style: GemaTextStyles.body.copyWith(color: textSub),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Row(
                 children: [
                   if (onRemove != null && currentMl > 0)
+                    IconButton(
+                      onPressed: () => onRemove!(250),
+                      tooltip: 'Remover 250 ml',
+                      icon: Icon(Icons.remove, size: 20, color: textSub),
+                    ),
+                  for (final ml in const [250, 500])
                     Padding(
                       padding: const EdgeInsets.only(left: 8),
-                      child: GestureDetector(
-                        onTap: () => onRemove!(250),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? GemaColors.darkSurfaceVar
-                                : GemaColors.lightSurfaceVar,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '−250',
-                            style: GemaTextStyles.label.copyWith(
-                              color: isDark
-                                  ? GemaColors.darkTextSub
-                                  : GemaColors.lightTextSub,
-                            ),
-                          ),
+                      child: FilledButton(
+                        onPressed: () => onAdd(ml),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primaryCont,
+                          foregroundColor: onPrimCont,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
+                        child: Text('+$ml', semanticsLabel: 'Mais $ml ml'),
                       ),
                     ),
-                  ...[250, 500].map((ml) {
-                    return Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: GestureDetector(
-                        onTap: () => onAdd(ml),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: primaryCont,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '+$ml',
-                            style: GemaTextStyles.label.copyWith(
-                              color: onPrimCont,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
                 ],
               ),
             ],
@@ -137,15 +108,17 @@ class WaterStrip extends StatelessWidget {
             child: LinearProgressIndicator(
               value: pct,
               backgroundColor: track,
-              valueColor: const AlwaysStoppedAnimation(Color(0xFF5AAAD0)),
+              valueColor: AlwaysStoppedAnimation(
+                isDark ? GemaColors.chartWaterDark : GemaColors.chartWaterLight,
+              ),
               minHeight: 6,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             pct >= 1.0
-                ? '✅ Meta atingida hoje'
-                : 'Faltam ${(remaining / 1000).toStringAsFixed(2).replaceAll('.', ',')} L',
+                ? 'Meta de água atingida'
+                : 'Água: faltam ${(remaining / 1000).toStringAsFixed(2).replaceAll('.', ',')}\u00A0L',
             style: GemaTextStyles.micro.copyWith(
               color: textSub,
               letterSpacing: 0,

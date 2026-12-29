@@ -331,7 +331,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   Expanded(
                     child: _ToggleBtn(
-                      label: '♂ Masculino',
+                      label: 'Masculino',
                       selected: _isMale,
                       primary: primary,
                       surfaceVar: surfaceVar,
@@ -341,7 +341,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   Expanded(
                     child: _ToggleBtn(
-                      label: '♀ Feminino',
+                      label: 'Feminino',
                       selected: !_isMale,
                       primary: primary,
                       surfaceVar: surfaceVar,
@@ -496,6 +496,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 24),
 
+            if (_error != null) ...[
+              Text(
+                _error!,
+                style: GemaTextStyles.body.copyWith(
+                  color: isDark ? GemaColors.darkError : GemaColors.lightError,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _saving ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  backgroundColor: primary,
+                  foregroundColor: onPrimary,
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Salvar perfil e chave'),
+              ),
+            ),
+            const SizedBox(height: 28),
+
             _Section(label: 'PLANO ALIMENTAR', textSub: textSub),
             const SizedBox(height: 12),
             _MealPlanSettingsCard(
@@ -527,35 +558,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 28),
 
-            if (_error != null) ...[
-              Text(
-                _error!,
-                style: GemaTextStyles.body.copyWith(
-                  color: isDark ? GemaColors.darkError : GemaColors.lightError,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _saving ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: primary,
-                  foregroundColor: onPrimary,
-                ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Salvar configurações'),
-              ),
-            ),
             const SizedBox(height: 20),
           ],
         ),
@@ -564,9 +566,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   String _goalLabel(GoalType t) => switch (t) {
-    GoalType.cut => '↓ Emagrecer',
-    GoalType.maintain => '= Manter',
-    GoalType.bulk => '↑ Ganhar',
+    GoalType.cut => 'Emagrecer',
+    GoalType.maintain => 'Manter',
+    GoalType.bulk => 'Ganhar',
   };
 }
 
@@ -644,7 +646,7 @@ class _ToggleBtn extends StatelessWidget {
           child: Text(
             label,
             style: GemaTextStyles.label.copyWith(
-              color: selected ? const Color(0xFF2A1800) : null,
+              color: selected ? Theme.of(context).colorScheme.onPrimary : null,
             ),
           ),
         ),
@@ -771,7 +773,7 @@ class _MealPlanSettingsCard extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          const Text('📋', style: TextStyle(fontSize: 22)),
+          Icon(Icons.restaurant_menu, size: 22, color: primary),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

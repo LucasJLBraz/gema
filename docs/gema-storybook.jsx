@@ -4,9 +4,9 @@ import { useState, useEffect, useRef } from "react";
 const T = {
   light: {
     bg: "#F6F4F0", surface: "#FFFFFF", surfaceVar: "#EBE3D8", surfaceEmph: "#F0EDE8",
-    primary: "#B3700C", primaryCont: "#FDDEA3", onPrimCont: "#3A1F00",
+    primary: "#905A09", primaryCont: "#FDDEA3", onPrimCont: "#3A1F00",
     secondary: "#665940", secondaryCont: "#F2E5CC", onSecCont: "#221A0A",
-    text: "#1A1814", textSub: "#4A3F32", textDis: "#9A8E80",
+    text: "#1A1814", textSub: "#4A3F32", textDis: "#6D645A",
     outline: "#BEB0A0", outlineVar: "#E6DDD2", divider: "#EBE3D8",
     error: "#B3261E", errorCont: "#FFDAD6", onErrCont: "#410002",
     success: "#386A20", successCont: "#C2F099",
@@ -15,7 +15,7 @@ const T = {
     bg: "#131110", surface: "#1C1916", surfaceVar: "#282320", surfaceEmph: "#222018",
     primary: "#F4BA52", primaryCont: "#472F00", onPrimCont: "#FDDEA3",
     secondary: "#CDB998", secondaryCont: "#3A2E1C", onSecCont: "#F2E5CC",
-    text: "#EDE4D8", textSub: "#A8957E", textDis: "#5A5048",
+    text: "#EDE4D8", textSub: "#A8957E", textDis: "#908984",
     outline: "#38302A", outlineVar: "#2A2420", divider: "#282320",
     error: "#FFB4AB", errorCont: "#93000A", onErrCont: "#FFDAD6",
     success: "#86C278", successCont: "#1A4A0A",
@@ -23,7 +23,7 @@ const T = {
 };
 
 const C = {
-  light: { kcal: "#B3700C", protein: "#2E8B7A", carbs: "#5C7EB0", fat: "#B86840" },
+  light: { kcal: "#905A09", protein: "#257164", carbs: "#4B6790", fat: "#965534" },
   dark:  { kcal: "#F4BA52", protein: "#5EC9B8", carbs: "#87AEDC", fat: "#E4916A" },
 };
 
@@ -181,7 +181,7 @@ function StoryTypography({ p }) {
     { name: "Label",      size: 12, weight: 600, tracking: "0",       sample: "Registrar refeição",   note: "Botões, chips, ações" },
     { name: "Caption",    size: 11, weight: 500, tracking: "1.6px",   sample: "MAIS CONSUMIDOS",       note: "Labels de seção — uppercase" },
     { name: "Micro",      size: 10, weight: 500, tracking: "1.8px",   sample: "PALETA DE CORES",       note: "Eyebrows, metadados" },
-    { name: "Data (mono)",size: 13, weight: 500, tracking: "0",       sample: "#B3700C  ·  1.480 kcal", note: "Tokens, hex, dados brutos", mono: true },
+    { name: "Data (mono)",size: 13, weight: 500, tracking: "0",       sample: "#905A09  ·  1.480 kcal", note: "Tokens, hex, dados brutos", mono: true },
   ];
   return (
     <div>

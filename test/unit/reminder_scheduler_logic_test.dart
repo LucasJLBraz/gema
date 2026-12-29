@@ -416,6 +416,20 @@ void main() {
       );
     });
 
+    test('the "Comi" action adds its day to a valid plan route', () {
+      final action = ateActionId(DateTime(2026, 1, 5, 23, 59));
+      final route = routeForNotificationTap('/plan?slot=cafe', action);
+      expect(route, '/plan?slot=cafe&ate=2026-01-05');
+      expect(isValidNotificationRoute(route), isTrue);
+      expect(Uri.parse(route!).queryParameters['slot'], 'cafe');
+
+      expect(
+        routeForNotificationTap('/plan?slot=cafe', null),
+        '/plan?slot=cafe',
+      );
+      expect(routeForNotificationTap(null, action), isNull);
+    });
+
     test('isValidNotificationRoute validates allowed internal routes only', () {
       expect(isValidNotificationRoute('/home'), isTrue);
       expect(isValidNotificationRoute('/plan'), isTrue);

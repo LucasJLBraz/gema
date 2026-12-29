@@ -221,7 +221,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                           ),
                           child: Center(
                             child: Text(
-                              '📷 Sem foto',
+                              'Sem foto',
                               style: GemaTextStyles.body.copyWith(
                                 color: textDis,
                               ),
@@ -702,7 +702,7 @@ class _KcalStepperState extends State<_KcalStepper> {
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 6,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
             ),
             child: Slider(
               value: _dragging ?? value.clamp(0, 2000).toDouble(),
@@ -739,8 +739,8 @@ class _KcalStepperState extends State<_KcalStepper> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 38,
-        height: 38,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
           color: surface,
           borderRadius: BorderRadius.circular(11),

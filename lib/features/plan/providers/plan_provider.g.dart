@@ -67,7 +67,7 @@ final planHistoricalMealsProvider =
 );
 
 typedef PlanHistoricalMealsRef = AutoDisposeStreamProviderRef<List<Meal>>;
-String _$todayPlanSlotsHash() => r'1ac109f72884960b452d662c16fe797d14f6ac2e';
+String _$todayPlanSlotsHash() => r'ab8e638e75eef86f254a2bc521e3a953b5d02c43';
 
 /// See also [todayPlanSlots].
 @ProviderFor(todayPlanSlots)

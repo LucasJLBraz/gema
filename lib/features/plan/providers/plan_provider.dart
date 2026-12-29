@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:isar/isar.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -83,6 +85,10 @@ List<ResolvedSlotState> todayPlanSlots(TodayPlanSlotsRef ref) {
 
   // Re-evaluate whenever the calendar day rolls over.
   ref.watch(currentDayProvider);
+  // Keeps "Agora"/"Próxima" right while the app stays open. The timer also fires
+  // on resume when it expired in the background.
+  final tick = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+  ref.onDispose(tick.cancel);
   final now = ref.watch(clockProvider)();
   final todayMeals = ref.watch(todayMealsProvider).valueOrNull ?? const [];
   final historicalMeals =

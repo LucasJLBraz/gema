@@ -68,7 +68,8 @@ class AnalyticsScreen extends ConsumerWidget {
         label: const Text('Registrar peso'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        // Bottom room so the floating button never covers the last card.
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
         children: [
           // Weight chart
           _SectionLabel(text: 'PESO', textSub: textSub),

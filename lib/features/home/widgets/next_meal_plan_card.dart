@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/time/current_day_provider.dart';
-import '../../meals/providers/meal_provider.dart';
 import '../../plan/logic/plan_logic.dart';
 import '../../plan/models/meal_plan.dart';
 import '../../plan/providers/plan_provider.dart';
+import '../../plan/widgets/log_plan_slot.dart';
 import '../../plan/widgets/plan_slot_sheet.dart';
 
 class NextMealPlanCard extends ConsumerStatefulWidget {
@@ -23,29 +22,7 @@ class _NextMealPlanCardState extends ConsumerState<NextMealPlanCard> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final eatenAt = ref.read(clockProvider)();
-      final mealId = await ref
-          .read(mealQueueNotifierProvider.notifier)
-          .logPlanMeal(
-            plan: plan,
-            slotId: slotState.slot.id,
-            variantId: slotState.initialSelection.variantId,
-            selection: slotState.initialSelection.groups,
-            eatenAt: eatenAt,
-          );
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      final notifier = ref.read(mealQueueNotifierProvider.notifier);
-      messenger?.hideCurrentSnackBar();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('${slotState.slot.label} registrada.'),
-          action: SnackBarAction(
-            label: 'Desfazer',
-            onPressed: () => notifier.deleteMeal(mealId),
-          ),
-        ),
-      );
+      await logPlanSlot(context, ref, plan: plan, slotState: slotState);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -76,7 +53,7 @@ class _NextMealPlanCardState extends ConsumerState<NextMealPlanCard> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
-                const Text('📋', style: TextStyle(fontSize: 20)),
+                Icon(Icons.task_alt, size: 20, color: textSub),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -147,7 +124,7 @@ class _NextMealPlanCardState extends ConsumerState<NextMealPlanCard> {
                         color: textSub,
                         fontSize: 13,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
