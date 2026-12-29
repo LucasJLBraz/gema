@@ -141,10 +141,31 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
     final surface = isDark ? GemaColors.darkSurface : GemaColors.lightSurface;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Scanner de código de barras')),
+      appBar: AppBar(title: const Text('Código de barras')),
       body: Stack(
         children: [
-          MobileScanner(controller: _scanner, onDetect: _onDetect),
+          MobileScanner(
+            controller: _scanner,
+            onDetect: _onDetect,
+            errorBuilder: (context, error) {
+              debugPrint('Scanner failed: $error');
+              return const ColoredBox(
+                color: Colors.black,
+                child: Align(
+                  alignment: Alignment(0, -0.6),
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Não foi possível abrir a câmera. Confira a permissão '
+                      'de câmera nas configurações do Android.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           // Viewfinder overlay
           Center(
             child: Container(
@@ -380,15 +401,23 @@ class _ProductCardState extends State<_ProductCard> {
                 onChanged: (_) => setState(() {}),
               ),
             ),
-            const Spacer(),
-            TextButton(
-              onPressed: widget.onRescan,
-              child: const Text('Re-escanear'),
-            ),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: gramas > 0 ? () => widget.onAdd(gramas) : null,
-              child: const Text('Adicionar'),
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: widget.onRescan,
+                    child: const Text('Escanear outro'),
+                  ),
+                  FilledButton(
+                    onPressed: gramas > 0 ? () => widget.onAdd(gramas) : null,
+                    child: const Text('Adicionar'),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -448,10 +477,7 @@ class _MacroRow extends StatelessWidget {
         Text(value, style: GemaTextStyles.title.copyWith(color: color)),
         Text(
           label,
-          style: GemaTextStyles.micro.copyWith(
-            color: color.withValues(alpha: 0.75),
-            letterSpacing: 0,
-          ),
+          style: GemaTextStyles.micro.copyWith(color: color, letterSpacing: 0),
         ),
       ],
     );

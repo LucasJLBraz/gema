@@ -143,9 +143,9 @@ void main() {
       ],
     );
 
-    await tester.ensureVisible(find.text('Calorias'));
+    await tester.ensureVisible(find.text('Digitar kcal'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Calorias'));
+    await tester.tap(find.text('Digitar kcal'));
     await tester.pumpAndSettle();
 
     expect(find.byType(RecurringMealSuggestions), findsOneWidget);
@@ -157,9 +157,9 @@ void main() {
     (tester) async {
       await _pumpHome(tester, suggestions: const []);
 
-      await tester.ensureVisible(find.text('Calorias'));
+      await tester.ensureVisible(find.text('Digitar kcal'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Calorias'));
+      await tester.tap(find.text('Digitar kcal'));
       await tester.pumpAndSettle();
 
       expect(find.byType(RecurringMealSuggestions), findsOneWidget);

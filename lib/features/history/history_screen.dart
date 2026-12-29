@@ -212,7 +212,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                               style: GemaTextStyles.micro.copyWith(
                                 color: selected ? onPrimary : textSub,
                                 letterSpacing: 0,
-                                fontSize: 9,
+                                fontSize: 11,
                               ),
                             ),
                             const SizedBox(height: 2),

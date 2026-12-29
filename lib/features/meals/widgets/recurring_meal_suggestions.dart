@@ -12,21 +12,35 @@ class RecurringMealSuggestions extends ConsumerWidget {
     WidgetRef ref,
     MealSuggestion suggestion,
   ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    // Keeps the notifier alive for Desfazer after the sheet is gone.
+    final alive = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).listen(mealQueueNotifierProvider, (_, _) {});
     final notifier = ref.read(mealQueueNotifierProvider.notifier);
     try {
       final newMealId = await notifier.duplicateMeal(suggestion.mealId);
-      if (!context.mounted) return;
+      if (!context.mounted) return alive.close();
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Refeição duplicada'),
-          action: SnackBarAction(
-            label: 'Desfazer',
-            onPressed: () => notifier.deleteMeal(newMealId),
-          ),
-        ),
-      );
+      // The sheet would hide the snackbar and invite a second tap.
+      if (ModalRoute.of(context) is PopupRoute) Navigator.of(context).pop();
+      messenger
+          .showSnackBar(
+            SnackBar(
+              content: const Text('Refeição duplicada'),
+              duration: const Duration(seconds: 6),
+              persist: false,
+              action: SnackBarAction(
+                label: 'Desfazer',
+                onPressed: () => notifier.deleteMeal(newMealId),
+              ),
+            ),
+          )
+          .closed
+          .whenComplete(alive.close);
     } catch (e) {
+      alive.close();
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(

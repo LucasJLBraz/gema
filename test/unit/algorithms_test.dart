@@ -2,8 +2,15 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gema/core/algorithms/tdee_algorithms.dart';
 import 'package:gema/core/algorithms/weight_algorithms.dart';
+import 'package:gema/features/goals/models/goal.dart';
 
 void main() {
+  test('kcal adjustment follows the goal type', () {
+    expect(GoalType.cut.adjustment(500), 500);
+    expect(GoalType.maintain.adjustment(500), 0);
+    expect(GoalType.bulk.adjustment(300), -300);
+  });
+
   group('timeAwareEma', () {
     test('converges to observed when deltaDays >> tau', () {
       final result = timeAwareEma(

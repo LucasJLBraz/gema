@@ -65,24 +65,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (ml == null || !isValidDrankMl(ml)) return;
       if (drankOn != isoDay(ref.read(clockProvider)())) return;
 
-      final messenger = ScaffoldMessenger.of(context);
-      final container = ProviderScope.containerOf(context, listen: false);
-      await ref.read(todayWaterMlProvider.notifier).add(ml);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('${formatMlPtBr(ml)} de água registrados.'),
-            duration: const Duration(seconds: 6),
-            persist: false,
-            action: SnackBarAction(
-              label: 'Desfazer',
-              onPressed: () =>
-                  container.read(todayWaterMlProvider.notifier).remove(ml),
-            ),
-          ),
-        );
+      await _addWater(ml);
     });
+  }
+
+  /// Records a drink and offers to take it back, like a logged meal.
+  Future<void> _addWater(int ml) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    await ref.read(todayWaterMlProvider.notifier).add(ml);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${formatMlPtBr(ml)} de água registrados.'),
+          duration: const Duration(seconds: 6),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () =>
+                container.read(todayWaterMlProvider.notifier).remove(ml),
+          ),
+        ),
+      );
   }
 
   Future<void> _editBottle(int? current) async {
@@ -306,8 +311,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       bottleMl: waterSetting?.bottleMl,
                       onEditBottle: () => _editBottle(waterSetting?.bottleMl),
                       isDark: isDark,
-                      onAdd: (ml) =>
-                          ref.read(todayWaterMlProvider.notifier).add(ml),
+                      onAdd: _addWater,
                       onRemove: (ml) =>
                           ref.read(todayWaterMlProvider.notifier).remove(ml),
                     ),
@@ -401,7 +405,7 @@ class _ActionButtons extends StatelessWidget {
                   foregroundColor: onPrimCont,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
-                child: const _ActionLabel(Icons.bolt_outlined, 'Calorias'),
+                child: const _ActionLabel(Icons.bolt_outlined, 'Digitar kcal'),
               ),
             ),
             const SizedBox(width: 10),
@@ -425,7 +429,7 @@ class _ActionButtons extends StatelessWidget {
                   foregroundColor: onPrimCont,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
-                child: const _ActionLabel(Icons.qr_code_scanner, 'Código'),
+                child: const _ActionLabel(Icons.qr_code_scanner, 'Escanear'),
               ),
             ),
           ],
@@ -461,7 +465,12 @@ class _ActionLabel extends StatelessWidget {
     children: [
       Icon(icon, size: 20),
       const SizedBox(height: 4),
-      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      Text(
+        label,
+        maxLines: 2,
+        textAlign: TextAlign.center,
+        overflow: TextOverflow.ellipsis,
+      ),
     ],
   );
 }

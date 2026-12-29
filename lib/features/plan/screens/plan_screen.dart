@@ -272,16 +272,21 @@ class _SegmentButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 44,
+          height: 48,
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
             color: selected ? primary : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Text(
-            label,
-            style: GemaTextStyles.button.copyWith(
-              color: selected ? onPrimary : text,
+          // One line at large text sizes: "Orientações" would break mid-word.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: GemaTextStyles.button.copyWith(
+                color: selected ? onPrimary : text,
+              ),
             ),
           ),
         ),
@@ -339,7 +344,7 @@ class _TodayPlanTab extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Wrap(
-                spacing: 8,
+                spacing: 16,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
@@ -348,10 +353,6 @@ class _TodayPlanTab extends StatelessWidget {
                     style: GemaTextStyles.dataMono.copyWith(color: primary),
                   ),
                   if (kcalTarget != null) ...[
-                    Text(
-                      '·',
-                      style: GemaTextStyles.body.copyWith(color: textSub),
-                    ),
                     Text(
                       'Meta atual: $kcalTarget kcal',
                       style: GemaTextStyles.body.copyWith(color: textSub),

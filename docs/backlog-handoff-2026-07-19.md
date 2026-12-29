@@ -92,3 +92,10 @@ Origem: uso real do app e crítica do discovery de usabilidade da v1.2.0 (issue 
 - Busca local no registro rápido: produtos escaneados e refeições dos últimos 60 dias (QW-3).
 - "Compartilhar" do Android com foto ou texto (NV-1). `launchMode` passou a `singleTask`.
 - **Testar em aparelho:** compartilhar com o app fechado e aberto, foto HEIC, e abrir a galeria pelo app depois da mudança de `launchMode`.
+
+## Revisão final de interface (2026-12-29, v1.6.0)
+
+- **Bug corrigido:** o onboarding ignorava o objetivo ao calcular a meta. "Manter" e "Ganhar" subtraíam o déficit. A regra agora fica só em `GoalTypeAdjustment` (`goal.dart`), usada também em Configurações. Metas já gravadas não são reparadas: quem escolheu "Manter" ou "Ganhar" no onboarding precisa salvar o perfil de novo.
+- Seletores de data e hora em português e 24 h, com delegate próprio (`lib/core/l10n`). Textos do Material fora dessa lista continuam em inglês.
+- Botão de salvar fixo na confirmação, Configurações com seções recolhidas, "Desfazer" na água, erros de câmera sem texto técnico, alvos de 48 dp e contraste.
+- **Pendente:** com plano ativo em tela pequena (360x780), "Registrar refeição" fica abaixo da dobra. Fechar Configurações descarta alterações sem avisar.

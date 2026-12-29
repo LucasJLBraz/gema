@@ -4,6 +4,15 @@ part 'goal.g.dart';
 
 enum GoalType { cut, maintain, bulk }
 
+extension GoalTypeAdjustment on GoalType {
+  /// kcal taken from TDEE: a bulk adds, maintenance ignores the field.
+  int adjustment(int magnitude) => switch (this) {
+    GoalType.cut => magnitude,
+    GoalType.maintain => 0,
+    GoalType.bulk => -magnitude,
+  };
+}
+
 @collection
 class Goal {
   Id id = Isar.autoIncrement;
