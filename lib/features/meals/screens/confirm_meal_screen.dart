@@ -65,7 +65,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     PlanSlot slot,
     PlanVariant variant,
   ) => _guard(() async {
-    await _notifier.confirmPlanMeal(
+    await _notifier.savePlanMeal(
       meal.id,
       plan: plan,
       slotId: slot.id,
@@ -91,7 +91,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
         groups: decodePlanSelection(meal.planSelectionJson),
       ),
       alreadyLoggedToday: false,
-      confirming: meal,
+      editing: meal,
     );
     if (saved == true && mounted) _leave();
   }

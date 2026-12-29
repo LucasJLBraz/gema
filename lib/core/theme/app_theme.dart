@@ -98,6 +98,12 @@ abstract final class GemaTextStyles {
     fontSize: 12,
     fontWeight: FontWeight.w600,
   );
+  static const option = TextStyle(
+    fontFamily: _font,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.2,
+  );
   static const button = TextStyle(
     fontFamily: _font,
     fontSize: 14,

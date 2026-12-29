@@ -324,7 +324,7 @@ class _ActionButtons extends StatelessWidget {
                   foregroundColor: onPrimCont,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
-                child: const _ActionLabel(Icons.bolt_outlined, 'Quick Add'),
+                child: const _ActionLabel(Icons.bolt_outlined, 'Calorias'),
               ),
             ),
             const SizedBox(width: 10),

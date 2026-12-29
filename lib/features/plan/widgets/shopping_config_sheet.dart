@@ -56,6 +56,7 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
   late bool _reusedPrevious;
   late DateTime _today;
   bool _saving = false;
+  String? _openSlotId;
 
   @override
   void initState() {
@@ -270,7 +271,6 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
     final onPrimCont = isDark
         ? GemaColors.darkOnPrimCont
         : GemaColors.lightOnPrimCont;
-    final outline = isDark ? GemaColors.darkOutline : GemaColors.lightOutline;
     final errorColor = isDark ? GemaColors.darkError : GemaColors.lightError;
 
     final validationError = validateShoppingConfig(
@@ -307,7 +307,7 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Escolha o período e o rodízio das opções do plano.',
+                  'A lista segue suas escolhas do plano. Edite uma refeição para variar.',
                   style: GemaTextStyles.body.copyWith(color: textSub),
                 ),
                 if (_reusedPrevious) ...[
@@ -436,9 +436,6 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
                     textSub: textSub,
                     surfaceVar: surfaceVar,
                     primary: primary,
-                    primaryCont: primaryCont,
-                    onPrimCont: onPrimCont,
-                    outline: outline,
                   ),
 
                 if (validationError != null) ...[
@@ -452,23 +449,28 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
                     textAlign: TextAlign.center,
                   ),
                 ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _saving || validationError != null
-                        ? null
-                        : _submit,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Gerar lista'),
-                  ),
-                ),
               ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving || validationError != null
+                      ? null
+                      : _submit,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Gerar lista'),
+                ),
+              ),
             ),
           ),
         ],
@@ -476,117 +478,163 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
     );
   }
 
+  /// What this slot will buy, in one line per variant in use.
+  String _slotSummary(PlanSlot slot, ShoppingSlotConfig slotCfg) => [
+    for (final variant in slot.variants)
+      if (slotCfg.daysForVariant(variant.id) > 0)
+        [
+          for (final group in variant.groups)
+            for (final option in group.options)
+              if (group.isFixed ||
+                  (slotCfg.groupsByVariant[variant.id]?[group.id]?.optionIds
+                          .contains(option.id) ??
+                      false))
+                option.label,
+        ].join(' · '),
+  ].join('\n');
+
   Widget _buildSlotCard({
     required PlanSlot slot,
     required Color text,
     required Color textSub,
     required Color surfaceVar,
     required Color primary,
-    required Color primaryCont,
-    required Color onPrimCont,
-    required Color outline,
   }) {
     final slotCfg = _config.slots[slot.id];
     if (slotCfg == null) return const SizedBox.shrink();
 
+    final open = _openSlotId == slot.id;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Text(slot.emoji, style: const TextStyle(fontSize: 20)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    slot.label,
-                    style: GemaTextStyles.title.copyWith(color: text),
-                  ),
+            Semantics(
+              button: true,
+              expanded: open,
+              child: InkWell(
+                onTap: () =>
+                    setState(() => _openSlotId = open ? null : slot.id),
+                child: Row(
+                  children: [
+                    Text(slot.emoji, style: const TextStyle(fontSize: 24)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            slot.label,
+                            style: GemaTextStyles.option.copyWith(color: text),
+                          ),
+                          if (!open)
+                            Text(
+                              _slotSummary(slot, slotCfg),
+                              style: GemaTextStyles.caption.copyWith(
+                                color: textSub,
+                                letterSpacing: 0,
+                                height: 1.4,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Row(
+                        children: [
+                          Text(
+                            open ? 'Fechar' : 'Editar',
+                            style: GemaTextStyles.label.copyWith(
+                              color: primary,
+                            ),
+                          ),
+                          Icon(
+                            open ? Icons.expand_less : Icons.expand_more,
+                            size: 20,
+                            color: primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  slot.time,
-                  style: GemaTextStyles.dataMono.copyWith(
-                    color: textSub,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-
-            // Multi-variant day split controls
-            if (slot.variants.length > 1) ...[
-              const SizedBox(height: 12),
-              Text(
-                'DIAS POR VERSÃO (TOTAL: ${_config.days})',
-                style: GemaTextStyles.caption.copyWith(color: textSub),
               ),
-              const SizedBox(height: 6),
-              for (final variant in slot.variants) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          variant.label,
-                          style: GemaTextStyles.body.copyWith(color: text),
-                        ),
-                      ),
-                      _StepperControl(
-                        valueLabel: '${slotCfg.daysForVariant(variant.id)} d',
-                        canDecrement: slotCfg.daysForVariant(variant.id) > 0,
-                        canIncrement:
-                            slotCfg.daysForVariant(variant.id) < _config.days,
-                        decrementTooltip: 'Menos dias de ${variant.label}',
-                        incrementTooltip: 'Mais dias de ${variant.label}',
-                        onDecrement: () =>
-                            _stepVariantDays(slot, variant.id, -1),
-                        onIncrement: () =>
-                            _stepVariantDays(slot, variant.id, 1),
-                        primary: primary,
-                        text: text,
-                        textSub: textSub,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-
-            // Groups for each active variant (vDays > 0)
-            for (final variant in slot.variants)
-              if (slotCfg.daysForVariant(variant.id) > 0) ...[
+            ),
+            if (open) ...[
+              // Multi-variant day split controls
+              if (slot.variants.length > 1) ...[
                 const SizedBox(height: 12),
-                if (slot.variants.length > 1) ...[
-                  Text(
-                    '${variant.label} · ${slotCfg.daysForVariant(variant.id)} ${slotCfg.daysForVariant(variant.id) == 1 ? 'dia' : 'dias'}',
-                    style: GemaTextStyles.label.copyWith(color: primary),
+                Text(
+                  'DIAS POR VERSÃO (TOTAL: ${_config.days})',
+                  style: GemaTextStyles.caption.copyWith(color: textSub),
+                ),
+                const SizedBox(height: 6),
+                for (final variant in slot.variants) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            variant.label,
+                            style: GemaTextStyles.body.copyWith(color: text),
+                          ),
+                        ),
+                        _StepperControl(
+                          valueLabel: '${slotCfg.daysForVariant(variant.id)} d',
+                          canDecrement: slotCfg.daysForVariant(variant.id) > 0,
+                          canIncrement:
+                              slotCfg.daysForVariant(variant.id) < _config.days,
+                          decrementTooltip: 'Menos dias de ${variant.label}',
+                          incrementTooltip: 'Mais dias de ${variant.label}',
+                          onDecrement: () =>
+                              _stepVariantDays(slot, variant.id, -1),
+                          onIncrement: () =>
+                              _stepVariantDays(slot, variant.id, 1),
+                          primary: primary,
+                          text: text,
+                          textSub: textSub,
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                ],
-                for (final group in variant.groups) ...[
-                  _buildGroupSection(
-                    slot: slot,
-                    variant: variant,
-                    vDays: slotCfg.daysForVariant(variant.id),
-                    group: group,
-                    groupCfg:
-                        slotCfg.groupsByVariant[variant.id]?[group.id] ??
-                        const ShoppingGroupConfig(optionIds: []),
-                    text: text,
-                    textSub: textSub,
-                    surfaceVar: surfaceVar,
-                    primary: primary,
-                    primaryCont: primaryCont,
-                    onPrimCont: onPrimCont,
-                    outline: outline,
-                  ),
-                  const SizedBox(height: 10),
                 ],
               ],
+
+              // Groups for each active variant (vDays > 0)
+              for (final variant in slot.variants)
+                if (slotCfg.daysForVariant(variant.id) > 0) ...[
+                  const SizedBox(height: 12),
+                  if (slot.variants.length > 1) ...[
+                    Text(
+                      '${variant.label} · ${slotCfg.daysForVariant(variant.id)} ${slotCfg.daysForVariant(variant.id) == 1 ? 'dia' : 'dias'}',
+                      style: GemaTextStyles.label.copyWith(color: primary),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  for (final group in variant.groups) ...[
+                    _buildGroupSection(
+                      slot: slot,
+                      variant: variant,
+                      vDays: slotCfg.daysForVariant(variant.id),
+                      group: group,
+                      groupCfg:
+                          slotCfg.groupsByVariant[variant.id]?[group.id] ??
+                          const ShoppingGroupConfig(optionIds: []),
+                      text: text,
+                      textSub: textSub,
+                      surfaceVar: surfaceVar,
+                      primary: primary,
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ],
+            ],
           ],
         ),
       ),
@@ -603,9 +651,6 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
     required Color textSub,
     required Color surfaceVar,
     required Color primary,
-    required Color primaryCont,
-    required Color onPrimCont,
-    required Color outline,
   }) {
     if (group.isFixed) {
       final opt = group.options.first;
@@ -705,22 +750,16 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
           ],
         ),
         const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Column(
           children: [
             for (final option in group.options)
-              _RotationOptionChip(
+              _RotationOptionRow(
                 label: option.label,
                 measure: option.measure,
                 selected: groupCfg.optionIds.contains(option.id),
                 text: text,
                 textSub: textSub,
-                surfaceVar: surfaceVar,
                 primary: primary,
-                primaryCont: primaryCont,
-                onPrimCont: onPrimCont,
-                outline: outline,
                 onTap: () => _toggleGroupOption(
                   slot: slot,
                   variant: variant,
@@ -796,18 +835,14 @@ class _StepperControl extends StatelessWidget {
   }
 }
 
-class _RotationOptionChip extends StatelessWidget {
-  const _RotationOptionChip({
+class _RotationOptionRow extends StatelessWidget {
+  const _RotationOptionRow({
     required this.label,
     required this.measure,
     required this.selected,
     required this.text,
     required this.textSub,
-    required this.surfaceVar,
     required this.primary,
-    required this.primaryCont,
-    required this.onPrimCont,
-    required this.outline,
     required this.onTap,
   });
 
@@ -816,59 +851,41 @@ class _RotationOptionChip extends StatelessWidget {
   final bool selected;
   final Color text;
   final Color textSub;
-  final Color surfaceVar;
   final Color primary;
-  final Color primaryCont;
-  final Color onPrimCont;
-  final Color outline;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? primaryCont : surfaceVar,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? primary : outline.withValues(alpha: 0.5),
-            width: selected ? 1.4 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selected ? Icons.check_box : Icons.check_box_outline_blank,
-              size: 16,
-              color: selected ? onPrimCont : textSub,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: GemaTextStyles.label.copyWith(
-                      color: selected ? onPrimCont : text,
-                    ),
-                  ),
-                  Text(
-                    measure,
-                    style: GemaTextStyles.micro.copyWith(
-                      color: selected ? onPrimCont : textSub,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ],
+    return Semantics(
+      checked: selected,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Icon(
+                selected ? Icons.check_box : Icons.check_box_outline_blank,
+                size: 20,
+                color: selected ? primary : textSub,
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: GemaTextStyles.button.copyWith(color: text),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                measure,
+                style: GemaTextStyles.caption.copyWith(
+                  color: textSub,
+                  letterSpacing: 0,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

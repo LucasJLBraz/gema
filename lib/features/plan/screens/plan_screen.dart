@@ -72,14 +72,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       }
       // Drops the query so the same reminder can open the slot again later.
       router?.go('/plan');
-      await showPlanSlotSheet(
-        context,
-        plan: plan,
-        slot: slotState.slot,
-        initialSelection: slotState.initialSelection,
-        alreadyLoggedToday: slotState.isLogged,
-        returnTo: '/plan',
-      );
+      await openPlanSlot(context, plan: plan, slotState: slotState);
     });
   }
 
@@ -443,14 +436,7 @@ class _SlotCard extends StatelessWidget {
           : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => showPlanSlotSheet(
-          context,
-          plan: plan,
-          slot: slot,
-          initialSelection: slotState.initialSelection,
-          alreadyLoggedToday: slotState.isLogged,
-          returnTo: '/plan',
-        ),
+        onTap: () => openPlanSlot(context, plan: plan, slotState: slotState),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -566,14 +552,6 @@ class _GuidelinesTab extends StatelessWidget {
                     Text(
                       plan.name,
                       style: GemaTextStyles.title.copyWith(color: text),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'ID: ${plan.planId}',
-                      style: GemaTextStyles.micro.copyWith(
-                        color: textSub,
-                        letterSpacing: 0,
-                      ),
                     ),
                   ],
                 ),

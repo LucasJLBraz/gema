@@ -58,7 +58,7 @@ class AnalyticsScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Analytics')),
+      appBar: AppBar(title: const Text('Evolução')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showDialog<bool>(
           context: context,

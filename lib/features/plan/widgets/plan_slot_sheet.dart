@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,9 +12,10 @@ import '../../meals/widgets/quick_add_sheet.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 import 'log_plan_slot.dart';
+import 'plan_group_picker.dart';
 
-/// Returns `true` when a meal was recorded. With [confirming], the sheet edits
-/// that AI-suggested meal in place of creating a new one.
+/// Returns `true` when a meal was recorded. With [editing], the sheet edits
+/// that meal (an AI suggestion or an earlier record) in place of creating one.
 Future<bool?> showPlanSlotSheet(
   BuildContext context, {
   required PlanDoc plan,
@@ -21,7 +23,7 @@ Future<bool?> showPlanSlotSheet(
   required PlanSelection initialSelection,
   required bool alreadyLoggedToday,
   String returnTo = '/plan',
-  Meal? confirming,
+  Meal? editing,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -36,8 +38,39 @@ Future<bool?> showPlanSlotSheet(
       initialSelection: initialSelection,
       alreadyLoggedToday: alreadyLoggedToday,
       returnTo: returnTo,
-      confirming: confirming,
+      editing: editing,
     ),
+  );
+}
+
+/// Opens a slot of the day: to correct today's record when there is one,
+/// otherwise to register it.
+Future<bool?> openPlanSlot(
+  BuildContext context, {
+  required PlanDoc plan,
+  required ResolvedSlotState slotState,
+}) {
+  final slot = slotState.slot;
+  final recorded = slotState.loggedMeals
+      .where(
+        (m) =>
+            m.planFollowed == true &&
+            m.planRef == plan.ref &&
+            slot.variantById(m.planVariantId ?? '') != null,
+      )
+      .lastOrNull;
+  return showPlanSlotSheet(
+    context,
+    plan: plan,
+    slot: slot,
+    initialSelection: recorded == null
+        ? slotState.initialSelection
+        : PlanSelection(
+            variantId: recorded.planVariantId!,
+            groups: decodePlanSelection(recorded.planSelectionJson),
+          ),
+    alreadyLoggedToday: slotState.isLogged,
+    editing: recorded,
   );
 }
 
@@ -49,7 +82,7 @@ class PlanSlotSheet extends ConsumerStatefulWidget {
     required this.initialSelection,
     required this.alreadyLoggedToday,
     this.returnTo = '/plan',
-    this.confirming,
+    this.editing,
   });
 
   final PlanDoc plan;
@@ -57,7 +90,7 @@ class PlanSlotSheet extends ConsumerStatefulWidget {
   final PlanSelection initialSelection;
   final bool alreadyLoggedToday;
   final String returnTo;
-  final Meal? confirming;
+  final Meal? editing;
 
   @override
   ConsumerState<PlanSlotSheet> createState() => _PlanSlotSheetState();
@@ -70,11 +103,15 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   String? _timeError;
   bool _saving = false;
 
+  /// Group whose alternatives are showing; one at a time keeps the meal on
+  /// screen.
+  String? _openGroupId;
+
   @override
   void initState() {
     super.initState();
     final now = ref.read(clockProvider)();
-    _eatenAt = widget.confirming?.capturedAt ?? now;
+    _eatenAt = widget.editing?.capturedAt ?? now;
 
     _variantId =
         widget.slot.variantById(widget.initialSelection.variantId)?.id ??
@@ -102,31 +139,24 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   Map<String, List<String>> get _activeSelection =>
       _selectionsByVariant[_activeVariant.id]!;
 
+  /// Correcting a meal already recorded, as opposed to an AI suggestion.
+  bool get _isEditingRecord => widget.editing?.planFollowed ?? false;
+
   bool get _hasAnySelection =>
       _activeSelection.values.any((list) => list.isNotEmpty);
 
   void _selectVariant(String variantId) {
-    setState(() => _variantId = variantId);
-  }
-
-  void _toggleOption(PlanGroup group, String optionId) {
     setState(() {
-      final current = _activeSelection[group.id] ?? const <String>[];
-      if (current.contains(optionId)) {
-        // Fixed items and optional groups can be deselected directly.
-        // Multi-option min:1 groups use the secondary "Não comi este item" action.
-        if (group.isFixed || group.min == 0) {
-          _activeSelection[group.id] = <String>[];
-        }
-      } else {
-        _activeSelection[group.id] = <String>[optionId];
-      }
+      _variantId = variantId;
+      _openGroupId = null;
     });
   }
 
-  void _omitGroup(PlanGroup group) {
+  void _choose(PlanGroup group, String? optionId) {
+    HapticFeedback.selectionClick();
     setState(() {
-      _activeSelection[group.id] = <String>[];
+      _activeSelection[group.id] = [?optionId];
+      _openGroupId = null;
     });
   }
 
@@ -139,7 +169,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     );
     if (picked == null || !mounted) return;
 
-    final day = widget.confirming?.capturedAt ?? now;
+    final day = widget.editing?.capturedAt ?? now;
     final candidate = DateTime(
       day.year,
       day.month,
@@ -160,10 +190,11 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     });
   }
 
-  Future<void> _register() async {
+  Future<void> _register({bool asNew = false}) async {
     if (_saving || !_hasAnySelection) return;
+    final editing = asNew ? null : widget.editing;
 
-    if (widget.alreadyLoggedToday) {
+    if (editing == null && widget.alreadyLoggedToday) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -188,12 +219,11 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
 
     setState(() => _saving = true);
     try {
-      final confirming = widget.confirming;
-      if (confirming != null) {
+      if (editing != null) {
         await ref
             .read(mealQueueNotifierProvider.notifier)
-            .confirmPlanMeal(
-              confirming.id,
+            .savePlanMeal(
+              editing.id,
               plan: widget.plan,
               slotId: widget.slot.id,
               variantId: _activeVariant.id,
@@ -250,7 +280,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               const SizedBox(height: 14),
               ListTile(
                 leading: const Icon(Icons.camera_alt_outlined),
-                title: const Text('Foto'),
+                title: const Text('Tirar foto'),
                 onTap: () => Navigator.of(ctx).pop('photo'),
               ),
               ListTile(
@@ -260,7 +290,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               ),
               ListTile(
                 leading: const Icon(Icons.bolt_outlined),
-                title: const Text('Quick Add'),
+                title: const Text('Digitar calorias'),
                 onTap: () => Navigator.of(ctx).pop('quick_add'),
               ),
               ListTile(
@@ -335,32 +365,16 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   String? _optionInfoText(PlanOption option) {
     final notes = <String>[];
     if (option.gramsEstimated) {
-      notes.add('Porção em gramas estimada para cálculo aproximado.');
+      notes.add('Peso da porção estimado.');
     }
     for (final item in option.items) {
       final food = widget.plan.foods[item.foodId];
       if (food?.note != null && food!.note!.isNotEmpty) {
-        notes.add('${food.name}: ${food.note}');
+        notes.add(food.note!);
       }
     }
     if (notes.isEmpty) return null;
-    return notes.join('\n\n');
-  }
-
-  void _showInfoDialog(String title, String body) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Entendi'),
-          ),
-        ],
-      ),
-    );
+    return notes.join(' ');
   }
 
   String _formatTime(DateTime dt) {
@@ -374,9 +388,6 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final text = isDark ? GemaColors.darkText : GemaColors.lightText;
     final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
-    final surfaceVar = isDark
-        ? GemaColors.darkSurfaceVar
-        : GemaColors.lightSurfaceVar;
     final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
     final primaryCont = isDark
         ? GemaColors.darkPrimaryCont
@@ -384,7 +395,6 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     final onPrimCont = isDark
         ? GemaColors.darkOnPrimCont
         : GemaColors.lightOnPrimCont;
-    final outline = isDark ? GemaColors.darkOutline : GemaColors.lightOutline;
 
     final variant = _activeVariant;
     final totals = computeSelectionTotals(
@@ -416,7 +426,6 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               controller: scrollCtrl,
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
               children: [
-                // Header
                 Row(
                   children: [
                     Text(
@@ -425,70 +434,40 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.slot.label,
-                            style: GemaTextStyles.headline.copyWith(
-                              color: text,
-                            ),
-                          ),
-                          Text(
-                            'Prevista para ${widget.slot.time}',
-                            style: GemaTextStyles.caption.copyWith(
-                              color: textSub,
-                              letterSpacing: 0,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        widget.slot.label,
+                        style: GemaTextStyles.headline.copyWith(color: text),
                       ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _pickTime,
+                      icon: const Icon(Icons.schedule, size: 18),
+                      label: Text(_formatTime(_eatenAt)),
+                      style: TextButton.styleFrom(foregroundColor: primary),
                     ),
                   ],
                 ),
-
-                if (widget.slot.notes.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: surfaceVar,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final note in widget.slot.notes)
-                          Text(
-                            '• $note',
-                            style: GemaTextStyles.body.copyWith(
-                              color: textSub,
-                              fontSize: 13,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                // Variant selector (> 1 variant only)
-                if (widget.slot.variants.length > 1) ...[
-                  const SizedBox(height: 16),
+                if (_timeError != null)
                   Text(
-                    'VERSÃO DA REFEIÇÃO',
-                    style: GemaTextStyles.caption.copyWith(color: textSub),
+                    _timeError!,
+                    style: GemaTextStyles.label.copyWith(
+                      color: isDark
+                          ? GemaColors.darkError
+                          : GemaColors.lightError,
+                    ),
                   ),
+                if (widget.slot.variants.length > 1) ...[
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
-                    runSpacing: 8,
                     children: [
                       for (final v in widget.slot.variants)
                         ChoiceChip(
                           label: Text(v.label),
                           selected: v.id == _variantId,
+                          showCheckmark: false,
                           selectedColor: primaryCont,
-                          labelStyle: GemaTextStyles.label.copyWith(
+                          labelStyle: GemaTextStyles.button.copyWith(
                             color: v.id == _variantId ? onPrimCont : text,
                           ),
                           onSelected: (_) => _selectVariant(v.id),
@@ -496,80 +475,38 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                     ],
                   ),
                 ],
-
-                const SizedBox(height: 16),
-
-                // Groups
-                for (final group in variant.groups) ...[
-                  _buildGroup(
-                    group: group,
-                    isDark: isDark,
-                    text: text,
-                    textSub: textSub,
-                    surfaceVar: surfaceVar,
-                    primary: primary,
-                    primaryCont: primaryCont,
-                    onPrimCont: onPrimCont,
-                    outline: outline,
-                  ),
-                  const SizedBox(height: 14),
-                ],
-
-                // Horário field
-                InkWell(
-                  onTap: _pickTime,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: surfaceVar,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.schedule, size: 18, color: textSub),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Horário',
-                            style: GemaTextStyles.label.copyWith(color: text),
-                          ),
-                        ),
-                        Text(
-                          _formatTime(_eatenAt),
-                          style: GemaTextStyles.dataMono.copyWith(
-                            color: primary,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.chevron_right, size: 18, color: textSub),
-                      ],
-                    ),
-                  ),
-                ),
-                if (_timeError != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _timeError!,
-                    style: GemaTextStyles.micro.copyWith(
-                      color: isDark
-                          ? GemaColors.darkError
-                          : GemaColors.lightError,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 12),
-                Text(
-                  'Valores estimados. Óleo de preparo e temperos não estão incluídos.',
-                  style: GemaTextStyles.caption.copyWith(
-                    color: textSub,
-                    letterSpacing: 0,
+                for (final group in variant.groups)
+                  PlanGroupPicker(
+                    key: ValueKey('${variant.id}/${group.id}'),
+                    plan: widget.plan,
+                    group: group,
+                    selectedId: _activeSelection[group.id]?.firstOrNull,
+                    open: _openGroupId == group.id,
+                    noteFor: _optionInfoText,
+                    onToggleOpen: () => setState(
+                      () => _openGroupId = _openGroupId == group.id
+                          ? null
+                          : group.id,
+                    ),
+                    onChoose: (id) => _choose(group, id),
                   ),
-                ),
+                const SizedBox(height: 16),
+                for (final note in [
+                  ...widget.slot.notes,
+                  'Valores estimados, sem óleo de preparo e temperos.',
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      note,
+                      style: GemaTextStyles.caption.copyWith(
+                        color: textSub,
+                        letterSpacing: 0,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -590,7 +527,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Text('Registrar'),
+          : Text(_isEditingRecord ? 'Salvar alterações' : 'Registrar'),
     );
 
     return SafeArea(
@@ -653,223 +590,33 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                 textAlign: TextAlign.center,
               ),
             const SizedBox(height: 12),
-            if (widget.confirming != null)
+            if (widget.editing != null && !_isEditingRecord)
               registerButton
             else
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: _saving ? null : _showAteSomethingElse,
+                      onPressed: _saving
+                          ? null
+                          : _isEditingRecord
+                          ? () => _register(asNew: true)
+                          : _showAteSomethingElse,
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
-                      child: const Text('Comi outra coisa'),
+                      child: Text(
+                        _isEditingRecord
+                            ? 'Registrar outra'
+                            : 'Comi outra coisa',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(child: registerButton),
                 ],
               ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGroup({
-    required PlanGroup group,
-    required bool isDark,
-    required Color text,
-    required Color textSub,
-    required Color surfaceVar,
-    required Color primary,
-    required Color primaryCont,
-    required Color onPrimCont,
-    required Color outline,
-  }) {
-    final selectedIds = _activeSelection[group.id] ?? const <String>[];
-
-    // Fixed item (single mandatory option) shown as a checkable/uncheckable row
-    if (group.isFixed) {
-      final option = group.options.first;
-      final isSelected = selectedIds.contains(option.id);
-      final infoText = _optionInfoText(option);
-
-      return InkWell(
-        onTap: () => _toggleOption(group, option.id),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? primaryCont.withValues(alpha: 0.45)
-                : surfaceVar,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? primary : Colors.transparent,
-              width: 1.2,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                isSelected ? Icons.check_box : Icons.check_box_outline_blank,
-                color: isSelected ? primary : textSub,
-                size: 20,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      option.label,
-                      style: GemaTextStyles.label.copyWith(
-                        color: text,
-                        decoration: isSelected
-                            ? null
-                            : TextDecoration.lineThrough,
-                      ),
-                    ),
-                    Text(
-                      option.measure,
-                      style: GemaTextStyles.micro.copyWith(
-                        color: textSub,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (infoText != null)
-                IconButton(
-                  icon: Icon(Icons.info_outline, size: 18, color: textSub),
-                  tooltip: 'Detalhes do item',
-                  onPressed: () => _showInfoDialog(option.label, infoText),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // Group with multiple options or optional single option
-    final isOmitted = selectedIds.isEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                group.label.toUpperCase(),
-                style: GemaTextStyles.caption.copyWith(color: textSub),
-              ),
-            ),
-            if (group.min == 1 && group.options.length > 1)
-              TextButton(
-                onPressed: isOmitted ? null : () => _omitGroup(group),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                child: Text(
-                  isOmitted ? 'Omitido' : 'Não comi este item',
-                  style: GemaTextStyles.label.copyWith(
-                    color: isOmitted ? textSub : primary,
-                    letterSpacing: 0,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final option in group.options)
-              _buildOptionChip(
-                group: group,
-                option: option,
-                selected: selectedIds.contains(option.id),
-                text: text,
-                textSub: textSub,
-                surfaceVar: surfaceVar,
-                primary: primary,
-                primaryCont: primaryCont,
-                onPrimCont: onPrimCont,
-                outline: outline,
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildOptionChip({
-    required PlanGroup group,
-    required PlanOption option,
-    required bool selected,
-    required Color text,
-    required Color textSub,
-    required Color surfaceVar,
-    required Color primary,
-    required Color primaryCont,
-    required Color onPrimCont,
-    required Color outline,
-  }) {
-    final infoText = _optionInfoText(option);
-    return InkWell(
-      onTap: () => _toggleOption(group, option.id),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? primaryCont : surfaceVar,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? primary : outline.withValues(alpha: 0.4),
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  option.label,
-                  style: GemaTextStyles.button.copyWith(
-                    color: selected ? onPrimCont : text,
-                  ),
-                ),
-                Text(
-                  option.measure,
-                  style: GemaTextStyles.micro.copyWith(
-                    color: selected
-                        ? onPrimCont.withValues(alpha: 0.8)
-                        : textSub,
-                    letterSpacing: 0,
-                  ),
-                ),
-              ],
-            ),
-            if (infoText != null) ...[
-              IconButton(
-                tooltip: 'Detalhes de ${option.label}',
-                onPressed: () => _showInfoDialog(option.label, infoText),
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Icons.info_outline,
-                  size: 18,
-                  color: selected ? onPrimCont : textSub,
-                ),
-              ),
-            ],
           ],
         ),
       ),

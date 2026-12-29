@@ -414,8 +414,8 @@ class _MealContextSheetState extends State<MealContextSheet> {
           ),
           const SizedBox(height: 14),
           TextField(
+            // No autofocus: skipping is one tap and the photo stays visible.
             controller: _ctrl,
-            autofocus: true,
             maxLines: 3,
             style: const TextStyle(color: Colors.white),
             decoration: InputDecoration(

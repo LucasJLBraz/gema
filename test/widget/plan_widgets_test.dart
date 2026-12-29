@@ -112,8 +112,6 @@ void main() {
     expect(find.text('~204'), findsOneWidget);
     expect(find.text('Prato'), findsOneWidget);
     expect(find.text('Lanche'), findsOneWidget);
-    // grams_estimated info icon visible for Folhas
-    expect(find.byIcon(Icons.info_outline), findsOneWidget);
 
     // Switch to Lanche: Pão 50g = ~150 kcal
     await tester.tap(find.text('Lanche'));
@@ -134,6 +132,50 @@ void main() {
       find.widgetWithText(ElevatedButton, 'Registrar'),
     );
     expect(registerBtn.onPressed, isNull);
+  });
+
+  testWidgets('swapping a food shows its effect and updates the meal', (
+    tester,
+  ) async {
+    final doc = _sampleDoc();
+    final cafe = doc.slotById('cafe')!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          clockProvider.overrideWithValue(() => DateTime(2026, 12, 28, 8)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: PlanSlotSheet(
+              plan: doc,
+              slot: cafe,
+              initialSelection: defaultSelectionForVariant(cafe.variants.first),
+              alreadyLoggedToday: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    // Pão 150 + ovos 146. Alternatives stay closed until asked for.
+    expect(find.text('~296'), findsOneWidget);
+    expect(find.text('Frango'), findsNothing);
+
+    await tester.tap(find.text('Ovos'));
+    await tester.pumpAndSettle();
+    expect(find.text('\u221298 kcal'), findsOneWidget);
+
+    await tester.tap(find.text('Frango'));
+    await tester.pumpAndSettle();
+    expect(find.text('~198'), findsOneWidget);
+    expect(find.text('Ovos'), findsNothing);
+
+    await tester.tap(find.text('Frango'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Não comi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Não comi'));
+    await tester.pumpAndSettle();
+    expect(find.text('~150'), findsOneWidget);
   });
 
   testWidgets(
@@ -182,7 +224,7 @@ void main() {
       await tester.tap(find.text('Comi outra coisa'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Quick Add'));
+      await tester.tap(find.text('Digitar calorias'));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).first, '420');

@@ -123,10 +123,11 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     return meal.id;
   }
 
-  /// Turns the existing meal [mealId] (an AI suggestion, see
-  /// [isPlanSuggestion]) into a confirmed plan record, keeping its photo. Does
-  /// nothing if the meal is no longer a suggestion.
-  Future<void> confirmPlanMeal(
+  /// Rewrites meal [mealId] with a new plan selection: confirms an AI suggestion
+  /// (see [isPlanSuggestion]) or corrects a plan meal already recorded. The
+  /// photo is kept and the old components are replaced. Does nothing if the
+  /// meal is neither anymore.
+  Future<void> savePlanMeal(
     int mealId, {
     required PlanDoc plan,
     required String slotId,
@@ -134,9 +135,11 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
   }) async {
-    final confirmed = await isar.writeTxn(() async {
+    final saved = await isar.writeTxn(() async {
       final meal = await isar.meals.get(mealId);
-      if (meal == null || !isPlanSuggestion(meal)) return false;
+      final isRecord =
+          meal?.status == MealStatus.done && meal?.planFollowed == true;
+      if (meal == null || !(isPlanSuggestion(meal) || isRecord)) return false;
       final components = _fillPlanMeal(
         meal,
         plan: plan,
@@ -148,7 +151,7 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       await _storePlanMeal(meal, components);
       return true;
     });
-    if (confirmed) await _afterPlanMeal();
+    if (saved) await _afterPlanMeal();
   }
 
   /// Fills [meal] as a plan record and returns its components, not yet stored.
@@ -219,12 +222,16 @@ class MealQueueNotifier extends _$MealQueueNotifier {
         .toList();
   }
 
-  /// Must run inside a `writeTxn`.
+  /// Replaces the meal's components. Must run inside a `writeTxn`.
   Future<void> _storePlanMeal(Meal meal, List<MealComponent> components) async {
     await isar.meals.put(meal);
+    await meal.components.load();
+    await isar.mealComponents.deleteAll([
+      for (final c in meal.components) c.id,
+    ]);
+    await meal.components.reset();
     if (components.isEmpty) return;
     await isar.mealComponents.putAll(components);
-    await meal.components.load();
     meal.components.addAll(components);
     await meal.components.save();
   }

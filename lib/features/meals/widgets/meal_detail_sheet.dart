@@ -270,7 +270,10 @@ class MealDetailSheet extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             child: const Text('Excluir'),
           ),
         ],
@@ -285,7 +288,7 @@ class MealDetailSheet extends ConsumerWidget {
   String _sourceLabel(MealSource s) => switch (s) {
     MealSource.aiPhoto => 'Refeição',
     MealSource.barcode => 'Produto escaneado',
-    MealSource.quickAdd => 'Quick Add',
+    MealSource.quickAdd => 'Calorias digitadas',
     MealSource.manual => 'Manual',
     MealSource.plan => 'Plano',
   };

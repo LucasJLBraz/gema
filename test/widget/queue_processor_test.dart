@@ -129,7 +129,7 @@ void main() {
     expect(suggested.userNote, 'pão com ovo');
     expect(estimates, 0);
 
-    await notifier.confirmPlanMeal(
+    await notifier.savePlanMeal(
       id,
       plan: _plan,
       slotId: 'cafe',
@@ -300,7 +300,7 @@ void main() {
     startQueue();
     await waitFor(id, MealStatus.done);
 
-    await notifier.confirmPlanMeal(
+    await notifier.savePlanMeal(
       id,
       plan: _plan,
       slotId: 'cafe',

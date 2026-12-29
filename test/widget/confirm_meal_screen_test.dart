@@ -26,7 +26,7 @@ class _FakeMealQueueNotifier extends MealQueueNotifier {
   }
 
   @override
-  Future<void> confirmPlanMeal(
+  Future<void> savePlanMeal(
     int mealId, {
     required PlanDoc plan,
     required String slotId,

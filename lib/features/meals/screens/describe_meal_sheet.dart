@@ -150,7 +150,7 @@ class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Descreva o que comeu — o Gemini estima os valores nutricionais.',
+            'Diga o que comeu. O app compara com o plano ou estima as calorias.',
             style: GemaTextStyles.body.copyWith(color: textSub),
           ),
           const SizedBox(height: 16),

@@ -113,7 +113,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.text('Quick Add'));
+    await tester.tap(find.text('Calorias'));
     await tester.pumpAndSettle();
 
     expect(find.byType(RecurringMealSuggestions), findsOneWidget);
@@ -125,7 +125,7 @@ void main() {
     (tester) async {
       await _pumpHome(tester, suggestions: const []);
 
-      await tester.tap(find.text('Quick Add'));
+      await tester.tap(find.text('Calorias'));
       await tester.pumpAndSettle();
 
       expect(find.byType(RecurringMealSuggestions), findsOneWidget);
