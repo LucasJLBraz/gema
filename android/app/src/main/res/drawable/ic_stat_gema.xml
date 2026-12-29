@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Source: docs/brand/. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="64.36"
+    android:viewportHeight="64.36">
+    <group android:translateX="-21.82" android:translateY="-21.82">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M79.55,39.25A29.5,29.5 0 1,1 39.25,28.45A4.5,4.5 0 0,1 43.75,36.25A20.5,20.5 0 1,0 71.75,43.75A4.5,4.5 0 0,1 79.55,39.25Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M40.5,54a13.5,13.5 0 1,0 27,0a13.5,13.5 0 1,0 -27,0Z" />
+    </group>
+</vector>

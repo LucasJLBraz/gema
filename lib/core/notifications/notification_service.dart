@@ -160,9 +160,7 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
   Future<String?> initialize({
     required void Function(String? payload) onSelectNotification,
   }) async {
-    const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
-    );
+    const androidSettings = AndroidInitializationSettings('ic_stat_gema');
     const settings = InitializationSettings(android: androidSettings);
     await _plugin.initialize(
       settings,
@@ -255,7 +253,7 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
           channelDescription: channelDescription,
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
-          icon: '@mipmap/ic_launcher',
+          icon: 'ic_stat_gema',
           actions: _actionsFor(payload, scheduledUtc.toLocal()),
         ),
       ),
