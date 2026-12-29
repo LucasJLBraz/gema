@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -79,7 +81,9 @@ class _ImportPlanSheetState extends ConsumerState<ImportPlanSheet> {
           });
           return;
         }
-        content = await file.readAsString();
+        // Not readAsString(): for the in-memory files Android returns, it ignores
+        // UTF-8 and turns "Café" into "CafÃ©".
+        content = utf8.decode(await file.readAsBytes());
       }
     } catch (_) {
       if (!mounted) return;

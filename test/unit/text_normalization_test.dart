@@ -1,7 +1,25 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gema/core/utils/text_normalization.dart';
 
 void main() {
+  group('repairMisdecodedUtf8', () {
+    String misdecode(String s) => String.fromCharCodes(utf8.encode(s));
+
+    test('restores accents and emojis', () {
+      const original = 'Café da manhã ☕ · Pão francês 🍽️';
+      expect(misdecode(original), startsWith('CafÃ©'));
+      expect(repairMisdecodedUtf8(misdecode(original)), original);
+    });
+
+    test('leaves correct text alone', () {
+      for (final ok in ['Café', 'Pão ☕', 'Maçã e açaí', 'plain', '', 'São']) {
+        expect(repairMisdecodedUtf8(ok), isNull, reason: ok);
+      }
+    });
+  });
+
   group('normalizeText', () {
     test('lowercases and strips accents', () {
       expect(normalizeText('Café com Leite'), 'cafe com leite');
