@@ -9,6 +9,7 @@ import 'package:gema/core/theme/app_theme.dart';
 import 'package:gema/core/time/current_day_provider.dart';
 import 'package:gema/features/gamification/providers/xp_provider.dart';
 import 'package:gema/features/goals/providers/goal_provider.dart';
+import 'package:gema/features/plan/logic/plan_logic.dart';
 import 'package:gema/features/home/home_screen.dart';
 import 'package:gema/features/home/widgets/next_meal_plan_card.dart';
 import 'package:gema/features/meals/models/meal.dart';
@@ -37,6 +38,7 @@ class _FakeMealQueueNotifier extends MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
+    PlanDetail? detail,
   }) async {
     lastLoggedSlotId = slotId;
     return ++nextId;

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/providers/meal_provider.dart';
 import 'package:gema/features/meals/screens/confirm_meal_screen.dart';
+import 'package:gema/features/plan/logic/plan_logic.dart';
 import 'package:gema/features/plan/logic/plan_parser.dart';
 import 'package:gema/features/plan/models/meal_plan.dart';
 import 'package:gema/features/plan/providers/plan_provider.dart';
@@ -33,8 +34,21 @@ class _FakeMealQueueNotifier extends MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
+    PlanDetail? detail,
   }) async {
     confirmed = (slotId, selection);
+  }
+
+  final detailChanges = <PlanDetail>[];
+  PlanDetail stored = PlanDetail.empty;
+
+  @override
+  Future<void> updatePlanDetail(
+    int mealId,
+    PlanDoc plan,
+    PlanDetail Function(PlanDetail) change,
+  ) async {
+    detailChanges.add(stored = change(stored));
   }
 
   @override
@@ -223,6 +237,7 @@ void main() {
     expect(find.text('120 g'), findsOneWidget);
     expect(find.textContaining('Não identifiquei: Salada'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Foi isso, registrar'));
     await tester.tap(find.text('Foi isso, registrar'));
     await tester.pumpAndSettle();
 
@@ -232,5 +247,124 @@ void main() {
       'salada': <String>[],
     });
     expect(find.text('HOME'), findsOneWidget);
+  });
+
+  Future<_FakeMealQueueNotifier> pumpSuggestion(
+    WidgetTester tester,
+    PlanDetail detail, {
+    bool refining = false,
+  }) async {
+    final plan = parsePlanJson(
+      File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
+    ).doc!;
+    final fake = await pumpConfirmScreen(
+      tester,
+      plan: plan,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.provisional
+        ..planRef = plan.ref
+        ..planSlotId = 'jantar'
+        ..planVariantId = 'prato'
+        ..planSelectionJson = '{"carne":["frango"],"salada":[]}'
+        ..planDetailJson = detail.encode()
+        ..planRefining = refining ? true : null
+        ..kcalMin = 400
+        ..kcalMax = 650,
+    );
+    fake.stored = detail;
+    return fake;
+  }
+
+  Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a portion chip applies in one tap', (tester) async {
+    final fake = await pumpSuggestion(
+      tester,
+      const PlanDetail(
+        portions: {'carne': PlanPortion(basis: PortionBasis.photo)},
+      ),
+    );
+    expect(find.text('Porção estimada pela descrição'), findsOneWidget);
+    expect(find.text('entre 400 e 650 kcal'), findsOneWidget);
+    expect(find.text('Parece o seu plano'), findsOneWidget);
+
+    await tapVisible(tester, find.text('Menos'));
+
+    final portion = fake.detailChanges.single.portions['carne']!;
+    expect(
+      (portion.level, portion.basis),
+      (PortionLevel.less, PortionBasis.stated),
+    );
+  });
+
+  testWidgets('the weighed dialog validates and saves grams', (tester) async {
+    final fake = await pumpSuggestion(tester, PlanDetail.empty);
+    await tapVisible(tester, find.text('Pesei'));
+    final field = find.byKey(const Key('weighed-grams-field'));
+    expect(tester.widget<TextField>(field).controller!.text, '120');
+
+    await tester.enterText(field, '0');
+    await tester.tap(find.text('Salvar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Use um valor'), findsOneWidget);
+    expect(fake.detailChanges, isEmpty);
+
+    await tester.enterText(field, '150');
+    await tester.tap(find.text('Salvar'));
+    await tester.pumpAndSettle();
+    expect(fake.detailChanges.single.portions['carne']!.grams, 150);
+  });
+
+  testWidgets('extras are listed and can be removed', (tester) async {
+    final fake = await pumpSuggestion(
+      tester,
+      const PlanDetail(
+        extras: [
+          PlanExtra(
+            name: 'Bolo',
+            grams: 60,
+            kcalMin: 160,
+            kcalMax: 280,
+            kcalPoint: 200,
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Quase tudo do seu plano'), findsOneWidget);
+    expect(find.text('~60 g · 160–280 kcal'), findsOneWidget);
+
+    await tapVisible(tester, find.byTooltip('Remover Bolo'));
+    expect(fake.detailChanges.single.extras, isEmpty);
+  });
+
+  testWidgets('says what is still being checked, or could not be', (
+    tester,
+  ) async {
+    await pumpSuggestion(
+      tester,
+      const PlanDetail(offPlan: true),
+      refining: true,
+    );
+    expect(
+      find.text('Conferindo porções e itens fora do plano…'),
+      findsOneWidget,
+    );
+    expect(find.text('Foi isso, registrar'), findsOneWidget);
+  });
+
+  testWidgets('an unresolved off-plan item is mentioned', (tester) async {
+    await pumpSuggestion(tester, const PlanDetail(offPlan: true));
+    expect(
+      find.text(
+        'Há algo fora do plano que não consegui estimar. Não entrou no total.',
+      ),
+      findsOneWidget,
+    );
   });
 }

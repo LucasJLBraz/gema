@@ -97,32 +97,57 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     if (saved == true && mounted) _leave();
   }
 
-  /// Suggestion body, or `null` when the plan changed since the match (then the
-  /// only sensible action left is estimating).
-  Widget? _buildSuggestion(Meal meal) {
+  /// Suggestion body and its confirm action, or `null` when the plan changed
+  /// since the match (then the only sensible action left is estimating).
+  ({Widget body, VoidCallback? onConfirm})? _buildSuggestion(Meal meal) {
     final plan = ref.watch(activePlanDocProvider);
     // Still loading is not the same as "the plan changed".
     if (plan == null && ref.watch(activePlanRecordProvider).isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return (
+        body: const Center(child: CircularProgressIndicator()),
+        onConfirm: null,
+      );
     }
     if (plan == null || plan.ref != meal.planRef) return null;
     final slot = plan.slotById(meal.planSlotId ?? '');
     final variant = slot?.variantById(meal.planVariantId ?? '');
     if (slot == null || variant == null) return null;
-    return PlanSuggestionCard(
+    final card = PlanSuggestionCard(
       slot: slot,
       variant: variant,
       selection: decodePlanSelection(meal.planSelectionJson),
       kcal: meal.kcalPoint,
-      onConfirm: _saving
+      kcalMin: meal.kcalMin,
+      kcalMax: meal.kcalMax,
+      detail: PlanDetail.decode(meal.planDetailJson),
+      hasPhoto: meal.photoPath != null,
+      refining: meal.planRefining == true,
+      onPortion: _saving
           ? null
-          : () => _confirmSuggestion(meal, plan, slot, variant),
+          : (groupId, portion) => _notifier.updatePlanDetail(
+              meal.id,
+              plan,
+              (d) => d.withPortion(groupId, portion),
+            ),
+      onRemoveExtra: _saving
+          ? null
+          : (extra) => _notifier.updatePlanDetail(
+              meal.id,
+              plan,
+              (d) => d.withoutExtra(extra),
+            ),
       onAdjust: _saving
           ? null
           : () => _adjustSuggestion(meal, plan, slot, variant),
       onReject: _saving
           ? null
           : () => _guard(() => _notifier.rejectPlanSuggestion(meal.id)),
+    );
+    return (
+      body: card,
+      onConfirm: _saving
+          ? null
+          : () => _confirmSuggestion(meal, plan, slot, variant),
     );
   }
 
@@ -155,6 +180,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
             meal.status == MealStatus.processing);
     final failed = meal != null && meal.status == MealStatus.error;
     final suggested = meal != null && isPlanSuggestion(meal);
+    final suggestion = suggested ? _buildSuggestion(meal) : null;
 
     // Parse AI result from raw JSON (available after analysis completes)
     Map<String, dynamic>? aiJson;
@@ -192,20 +218,28 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
           ),
         ),
         // Pinned, so saving never needs a scroll.
-        bottomNavigationBar: meal == null || pending || failed || suggested
+        bottomNavigationBar:
+            meal == null ||
+                pending ||
+                failed ||
+                (suggested && suggestion == null)
             ? null
             : SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                   child: ElevatedButton(
-                    onPressed: _leave,
+                    onPressed: suggested ? suggestion!.onConfirm : _leave,
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       backgroundColor: primary,
                       foregroundColor: onPrimary,
                     ),
                     child: Text(
-                      widget.keepOnExit ? 'Pronto' : 'Salvar refeição',
+                      suggested
+                          ? 'Foi isso, registrar'
+                          : widget.keepOnExit
+                          ? 'Pronto'
+                          : 'Salvar refeição',
                     ),
                   ),
                 ),
@@ -258,7 +292,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                           onLeave: _exit,
                         )
                       else if (suggested)
-                        _buildSuggestion(meal) ??
+                        suggestion?.body ??
                             _StaleSuggestionBody(
                               textSub: textSub,
                               onEstimate: _saving

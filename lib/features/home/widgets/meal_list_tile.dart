@@ -117,8 +117,8 @@ class _TileContent extends StatelessWidget {
         : GemaColors.lightOnPrimCont;
 
     final isDone = meal.status == MealStatus.done;
-    final isAiMeal = meal.source == MealSource.aiPhoto;
-    final showRange = isDone && isAiMeal && meal.kcalMax > meal.kcalMin;
+    final showRange =
+        isDone && hasKcalRange(meal) && meal.kcalMax > meal.kcalMin;
 
     // Parse component names from aiRawJson, falling back to linked components
     final componentNames = _parseComponentNames(meal);
@@ -217,7 +217,7 @@ class _TileContent extends StatelessWidget {
                   ),
                 ],
 
-                // Line 3: range chip + macro pills (done AI meals only)
+                // Line 3: range chip (AI and plan meals) + macro pills, done meals only
                 if (isDone) ...[
                   const SizedBox(height: 4),
                   Wrap(

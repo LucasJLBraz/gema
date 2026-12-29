@@ -163,17 +163,18 @@ void main() {
       expect(meal.status, MealStatus.done);
       expect(meal.capturedAt, eatenAt);
       expect(meal.kcalPoint, 296);
-      expect(meal.kcalMin, 296);
-      expect(meal.kcalMax, 296);
+      // Logged by hand: planned as stated, so ±10%.
+      expect(meal.kcalMin, 266);
+      expect(meal.kcalMax, 326);
       expect(meal.proteinPoint, 17);
-      expect(meal.proteinMin, 17);
-      expect(meal.proteinMax, 17);
+      expect(meal.proteinMin, 15);
+      expect(meal.proteinMax, 19);
       expect(meal.carbPoint, 30);
-      expect(meal.carbMin, 30);
-      expect(meal.carbMax, 30);
+      expect(meal.carbMin, 27);
+      expect(meal.carbMax, 33);
       expect(meal.fatPoint, 12);
-      expect(meal.fatMin, 12);
-      expect(meal.fatMax, 12);
+      expect(meal.fatMin, 10);
+      expect(meal.fatMax, 13);
       expect(meal.aiRawJson, isNull);
       expect(meal.aiEmoji, '☕');
       expect(meal.userNote, 'Pão francês + Ovos');

@@ -4,34 +4,9 @@ import '../../../core/utils/text_normalization.dart';
 import '../../meals/models/meal.dart';
 import '../models/meal_plan.dart';
 import 'food_swap.dart';
+import 'plan_portions.dart';
 
-class PlanTotals {
-  const PlanTotals({
-    required this.kcal,
-    required this.protein,
-    required this.carb,
-    required this.fat,
-  });
-
-  static const zero = PlanTotals(kcal: 0, protein: 0, carb: 0, fat: 0);
-
-  final int kcal;
-  final int protein;
-  final int carb;
-  final int fat;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is PlanTotals &&
-          kcal == other.kcal &&
-          protein == other.protein &&
-          carb == other.carb &&
-          fat == other.fat;
-
-  @override
-  int get hashCode => Object.hash(kcal, protein, carb, fat);
-}
+export 'plan_portions.dart';
 
 class PlanSelection {
   const PlanSelection({required this.variantId, required this.groups});
@@ -77,7 +52,7 @@ class PlanComponentDraft {
   final int kcalPoint;
   final String grupoAlimentar;
   final String metodoPreparo;
-  final int estimatedMassG;
+  final int? estimatedMassG;
 }
 
 /// Sums kcal and macros in double (`grams * per_100g / 100`) across all
@@ -339,21 +314,26 @@ PlanSelection resolveInitialSelection({
   return PlanSelection(variantId: variant.id, groups: resolvedGroups);
 }
 
-/// Plan totals carry no uncertainty band: min, max and point are the same.
-void setExactTotals(Meal meal, PlanTotals totals) {
+/// For totals that really are exact: min, max and point are the same.
+void setExactTotals(Meal meal, PlanTotals totals) => setPlanEstimate(
+  meal,
+  PlanEstimate(min: totals, point: totals, max: totals),
+);
+
+void setPlanEstimate(Meal meal, PlanEstimate estimate) {
   meal
-    ..kcalPoint = totals.kcal
-    ..kcalMin = totals.kcal
-    ..kcalMax = totals.kcal
-    ..proteinPoint = totals.protein
-    ..proteinMin = totals.protein
-    ..proteinMax = totals.protein
-    ..carbPoint = totals.carb
-    ..carbMin = totals.carb
-    ..carbMax = totals.carb
-    ..fatPoint = totals.fat
-    ..fatMin = totals.fat
-    ..fatMax = totals.fat;
+    ..kcalPoint = estimate.point.kcal
+    ..kcalMin = estimate.min.kcal
+    ..kcalMax = estimate.max.kcal
+    ..proteinPoint = estimate.point.protein
+    ..proteinMin = estimate.min.protein
+    ..proteinMax = estimate.max.protein
+    ..carbPoint = estimate.point.carb
+    ..carbMin = estimate.min.carb
+    ..carbMax = estimate.max.carb
+    ..fatPoint = estimate.point.fat
+    ..fatMin = estimate.min.fat
+    ..fatMax = estimate.max.fat;
 }
 
 /// Whether [meal] holds a plan match found by the AI that the user has not
@@ -407,34 +387,49 @@ String buildPlanMealNote({
 }
 
 /// Builds the list of `MealComponent` drafts (one per item in every selected
-/// option) with `normalizedTag` computed via [normalizeText].
+/// option, scaled by its group's portion, then one per extra) with
+/// `normalizedTag` computed via [normalizeText].
 List<PlanComponentDraft> buildPlanComponentDrafts({
   required PlanDoc plan,
   required PlanVariant variant,
   required Map<String, List<String>> selection,
+  PlanDetail detail = PlanDetail.empty,
 }) {
   final drafts = <PlanComponentDraft>[];
-  final options = selectedOptionsForVariant(
-    variant: variant,
-    selection: selection,
-  );
 
-  for (final option in options) {
-    for (final item in option.items) {
-      final food = plan.foods[item.foodId];
-      if (food == null) continue;
-      final kcal = (item.grams * food.per100g.kcal / 100.0).round();
-      drafts.add(
-        PlanComponentDraft(
-          name: food.name,
-          normalizedTag: normalizeText(food.name),
-          kcalPoint: kcal,
-          grupoAlimentar: food.foodGroup,
-          metodoPreparo: food.prep,
-          estimatedMassG: item.grams.round(),
-        ),
-      );
+  for (final group in variant.groups) {
+    final options = selectedInGroup(group, selection);
+    final factor = portionFactor(detail.portions[group.id], options);
+    for (final option in options) {
+      for (final item in option.items) {
+        final food = plan.foods[item.foodId];
+        if (food == null) continue;
+        final grams = item.grams * factor;
+        drafts.add(
+          PlanComponentDraft(
+            name: food.name,
+            normalizedTag: normalizeText(food.name),
+            kcalPoint: (grams * food.per100g.kcal / 100.0).round(),
+            grupoAlimentar: food.foodGroup,
+            metodoPreparo: food.prep,
+            estimatedMassG: grams.round(),
+          ),
+        );
+      }
     }
+  }
+
+  for (final extra in detail.extras) {
+    drafts.add(
+      PlanComponentDraft(
+        name: extra.name,
+        normalizedTag: normalizeText(extra.name),
+        kcalPoint: extra.kcalPoint,
+        grupoAlimentar: extra.foodGroup,
+        metodoPreparo: extra.prep,
+        estimatedMassG: extra.grams?.round(),
+      ),
+    );
   }
 
   return drafts;

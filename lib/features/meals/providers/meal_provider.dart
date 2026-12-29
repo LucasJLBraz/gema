@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +10,7 @@ import '../../plan/logic/plan_logic.dart';
 import '../../plan/models/meal_plan.dart';
 import '../../reminders/providers/reminder_provider.dart';
 import '../logic/meal_time.dart';
+import '../logic/plan_meal_store.dart';
 import '../models/meal.dart';
 
 part 'meal_provider.g.dart';
@@ -111,17 +111,19 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
+    PlanDetail? detail,
   }) async {
     final meal = Meal()..createdAt = DateTime.now();
-    final components = _fillPlanMeal(
+    final components = fillPlanMeal(
       meal,
       plan: plan,
       slotId: slotId,
       variantId: variantId,
       selection: selection,
       eatenAt: eatenAt,
+      detail: detail ?? PlanDetail.empty,
     );
-    await isar.writeTxn(() => _storePlanMeal(meal, components));
+    await isar.writeTxn(() => storePlanMeal(isar, meal, components));
     await _afterPlanMeal();
     return meal.id;
   }
@@ -130,6 +132,10 @@ class MealQueueNotifier extends _$MealQueueNotifier {
   /// (see [isPlanSuggestion]) or corrects a plan meal already recorded. The
   /// photo is kept and the old components are replaced. Does nothing if the
   /// meal is neither anymore.
+  ///
+  /// Without [detail] the meal is confirmed as is: stored portions, extras and
+  /// the pending second analysis stay. With it, the user described the meal by
+  /// hand, so that analysis is dropped.
   Future<void> savePlanMeal(
     int mealId, {
     required PlanDoc plan,
@@ -137,107 +143,53 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
+    PlanDetail? detail,
   }) async {
     final saved = await isar.writeTxn(() async {
       final meal = await isar.meals.get(mealId);
       final isRecord =
           meal?.status == MealStatus.done && meal?.planFollowed == true;
       if (meal == null || !(isPlanSuggestion(meal) || isRecord)) return false;
-      final components = _fillPlanMeal(
+      final components = fillPlanMeal(
         meal,
         plan: plan,
         slotId: slotId,
         variantId: variantId,
         selection: selection,
         eatenAt: eatenAt,
+        detail: detail ?? PlanDetail.decode(meal.planDetailJson),
       );
-      await _storePlanMeal(meal, components);
+      if (detail != null) meal.planRefining = null;
+      await storePlanMeal(isar, meal, components);
       return true;
     });
     if (saved) await _afterPlanMeal();
   }
 
-  /// Fills [meal] as a plan record and returns its components, not yet stored.
-  List<MealComponent> _fillPlanMeal(
-    Meal meal, {
-    required PlanDoc plan,
-    required String slotId,
-    required String variantId,
-    required Map<String, List<String>> selection,
-    required DateTime eatenAt,
-  }) {
-    final slot = plan.slotById(slotId);
-    if (slot == null) {
-      throw ArgumentError('Plan slot "$slotId" not found in ${plan.ref}');
+  /// Corrects portions or extras of an unconfirmed suggestion, recomputing its
+  /// totals. Does nothing once it is no longer one.
+  Future<void> updatePlanDetail(
+    int mealId,
+    PlanDoc plan,
+    PlanDetail Function(PlanDetail) change,
+  ) => isar.writeTxn(() async {
+    final meal = await isar.meals.get(mealId);
+    if (meal == null || !isPlanSuggestion(meal) || meal.planRef != plan.ref) {
+      return;
     }
-    final variant = slot.variantById(variantId);
-    if (variant == null) {
-      throw ArgumentError('Plan variant "$variantId" not found in $slotId');
-    }
-
-    final normalizedSelection = <String, List<String>>{
-      for (final g in variant.groups)
-        g.id: List<String>.of(selection[g.id] ?? const <String>[]),
-    };
-
-    setExactTotals(
+    final variant = plan
+        .slotById(meal.planSlotId ?? '')
+        ?.variantById(meal.planVariantId ?? '');
+    if (variant == null) return;
+    applyPlanDetail(
       meal,
-      computeSelectionTotals(
-        plan: plan,
-        variant: variant,
-        selection: normalizedSelection,
-      ),
+      plan: plan,
+      variant: variant,
+      selection: decodePlanSelection(meal.planSelectionJson),
+      detail: change(PlanDetail.decode(meal.planDetailJson)),
     );
-    meal
-      ..capturedAt = eatenAt
-      ..userNote = buildPlanMealNote(
-        variant: variant,
-        selection: normalizedSelection,
-        slotLabel: slot.label,
-      )
-      ..source = MealSource.plan
-      ..status = MealStatus.done
-      ..aiRawJson = null
-      ..aiEmoji = slot.emoji
-      ..planRef = plan.ref
-      ..planSlotId = slot.id
-      ..planVariantId = variant.id
-      ..planSelectionJson = jsonEncode(normalizedSelection)
-      ..planFollowed = true
-      ..retryCount = 0
-      ..userEditedKcal = false
-      ..updatedAt = DateTime.now();
-
-    return buildPlanComponentDrafts(
-          plan: plan,
-          variant: variant,
-          selection: normalizedSelection,
-        )
-        .map(
-          (d) => MealComponent()
-            ..name = d.name
-            ..normalizedTag = d.normalizedTag
-            ..kcalPoint = d.kcalPoint
-            ..grupoAlimentar = d.grupoAlimentar
-            ..metodoPreparo = d.metodoPreparo
-            ..estimatedMassG = d.estimatedMassG,
-        )
-        .toList();
-  }
-
-  /// Replaces the meal's components. Must run inside a `writeTxn`.
-  Future<void> _storePlanMeal(Meal meal, List<MealComponent> components) async {
     await isar.meals.put(meal);
-    await meal.components.load();
-    await isar.mealComponents.deleteAll([
-      for (final c in meal.components) c.id,
-    ]);
-    await meal.components.reset();
-    if (components.isEmpty) return;
-    await isar.mealComponents.putAll(components);
-    meal.components.addAll(components);
-    await meal.components.save();
-  }
+  });
 
   Future<void> _afterPlanMeal() async {
     ref.invalidateSelf();
@@ -256,6 +208,8 @@ class MealQueueNotifier extends _$MealQueueNotifier {
         ..planSlotId = null
         ..planVariantId = null
         ..planSelectionJson = null
+        ..planDetailJson = null
+        ..planRefining = null
         ..planFollowed = false;
     });
     // The slot is open again.

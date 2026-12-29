@@ -97,75 +97,85 @@ const MealSchema = CollectionSchema(
       name: r'photoPath',
       type: IsarType.string,
     ),
-    r'planFollowed': PropertySchema(
+    r'planDetailJson': PropertySchema(
       id: 16,
+      name: r'planDetailJson',
+      type: IsarType.string,
+    ),
+    r'planFollowed': PropertySchema(
+      id: 17,
       name: r'planFollowed',
       type: IsarType.bool,
     ),
     r'planRef': PropertySchema(
-      id: 17,
+      id: 18,
       name: r'planRef',
       type: IsarType.string,
     ),
+    r'planRefining': PropertySchema(
+      id: 19,
+      name: r'planRefining',
+      type: IsarType.bool,
+    ),
     r'planSelectionJson': PropertySchema(
-      id: 18,
+      id: 20,
       name: r'planSelectionJson',
       type: IsarType.string,
     ),
     r'planSlotId': PropertySchema(
-      id: 19,
+      id: 21,
       name: r'planSlotId',
       type: IsarType.string,
     ),
     r'planVariantId': PropertySchema(
-      id: 20,
+      id: 22,
       name: r'planVariantId',
       type: IsarType.string,
     ),
     r'proteinMax': PropertySchema(
-      id: 21,
+      id: 23,
       name: r'proteinMax',
       type: IsarType.long,
     ),
     r'proteinMin': PropertySchema(
-      id: 22,
+      id: 24,
       name: r'proteinMin',
       type: IsarType.long,
     ),
     r'proteinPoint': PropertySchema(
-      id: 23,
+      id: 25,
       name: r'proteinPoint',
       type: IsarType.long,
     ),
     r'retryCount': PropertySchema(
-      id: 24,
+      id: 26,
       name: r'retryCount',
       type: IsarType.long,
     ),
     r'source': PropertySchema(
-      id: 25,
+      id: 27,
       name: r'source',
       type: IsarType.string,
       enumMap: _MealsourceEnumValueMap,
     ),
     r'status': PropertySchema(
-      id: 26,
+      id: 28,
       name: r'status',
       type: IsarType.string,
       enumMap: _MealstatusEnumValueMap,
     ),
     r'updatedAt': PropertySchema(
-      id: 27,
+      id: 29,
       name: r'updatedAt',
       type: IsarType.dateTime,
     ),
     r'userEditedKcal': PropertySchema(
-      id: 28,
+      id: 30,
       name: r'userEditedKcal',
       type: IsarType.bool,
     ),
     r'userNote': PropertySchema(
-      id: 29,
+      id: 31,
       name: r'userNote',
       type: IsarType.string,
     )
@@ -237,6 +247,12 @@ int _mealEstimateSize(
     }
   }
   {
+    final value = object.planDetailJson;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
     final value = object.planRef;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
@@ -288,20 +304,22 @@ void _mealSerialize(
   writer.writeLong(offsets[13], object.kcalPoint);
   writer.writeDateTime(offsets[14], object.photoDeletedAt);
   writer.writeString(offsets[15], object.photoPath);
-  writer.writeBool(offsets[16], object.planFollowed);
-  writer.writeString(offsets[17], object.planRef);
-  writer.writeString(offsets[18], object.planSelectionJson);
-  writer.writeString(offsets[19], object.planSlotId);
-  writer.writeString(offsets[20], object.planVariantId);
-  writer.writeLong(offsets[21], object.proteinMax);
-  writer.writeLong(offsets[22], object.proteinMin);
-  writer.writeLong(offsets[23], object.proteinPoint);
-  writer.writeLong(offsets[24], object.retryCount);
-  writer.writeString(offsets[25], object.source.name);
-  writer.writeString(offsets[26], object.status.name);
-  writer.writeDateTime(offsets[27], object.updatedAt);
-  writer.writeBool(offsets[28], object.userEditedKcal);
-  writer.writeString(offsets[29], object.userNote);
+  writer.writeString(offsets[16], object.planDetailJson);
+  writer.writeBool(offsets[17], object.planFollowed);
+  writer.writeString(offsets[18], object.planRef);
+  writer.writeBool(offsets[19], object.planRefining);
+  writer.writeString(offsets[20], object.planSelectionJson);
+  writer.writeString(offsets[21], object.planSlotId);
+  writer.writeString(offsets[22], object.planVariantId);
+  writer.writeLong(offsets[23], object.proteinMax);
+  writer.writeLong(offsets[24], object.proteinMin);
+  writer.writeLong(offsets[25], object.proteinPoint);
+  writer.writeLong(offsets[26], object.retryCount);
+  writer.writeString(offsets[27], object.source.name);
+  writer.writeString(offsets[28], object.status.name);
+  writer.writeDateTime(offsets[29], object.updatedAt);
+  writer.writeBool(offsets[30], object.userEditedKcal);
+  writer.writeString(offsets[31], object.userNote);
 }
 
 Meal _mealDeserialize(
@@ -328,24 +346,26 @@ Meal _mealDeserialize(
   object.kcalPoint = reader.readLong(offsets[13]);
   object.photoDeletedAt = reader.readDateTimeOrNull(offsets[14]);
   object.photoPath = reader.readStringOrNull(offsets[15]);
-  object.planFollowed = reader.readBoolOrNull(offsets[16]);
-  object.planRef = reader.readStringOrNull(offsets[17]);
-  object.planSelectionJson = reader.readStringOrNull(offsets[18]);
-  object.planSlotId = reader.readStringOrNull(offsets[19]);
-  object.planVariantId = reader.readStringOrNull(offsets[20]);
-  object.proteinMax = reader.readLong(offsets[21]);
-  object.proteinMin = reader.readLong(offsets[22]);
-  object.proteinPoint = reader.readLong(offsets[23]);
-  object.retryCount = reader.readLong(offsets[24]);
+  object.planDetailJson = reader.readStringOrNull(offsets[16]);
+  object.planFollowed = reader.readBoolOrNull(offsets[17]);
+  object.planRef = reader.readStringOrNull(offsets[18]);
+  object.planRefining = reader.readBoolOrNull(offsets[19]);
+  object.planSelectionJson = reader.readStringOrNull(offsets[20]);
+  object.planSlotId = reader.readStringOrNull(offsets[21]);
+  object.planVariantId = reader.readStringOrNull(offsets[22]);
+  object.proteinMax = reader.readLong(offsets[23]);
+  object.proteinMin = reader.readLong(offsets[24]);
+  object.proteinPoint = reader.readLong(offsets[25]);
+  object.retryCount = reader.readLong(offsets[26]);
   object.source =
-      _MealsourceValueEnumMap[reader.readStringOrNull(offsets[25])] ??
+      _MealsourceValueEnumMap[reader.readStringOrNull(offsets[27])] ??
           MealSource.aiPhoto;
   object.status =
-      _MealstatusValueEnumMap[reader.readStringOrNull(offsets[26])] ??
+      _MealstatusValueEnumMap[reader.readStringOrNull(offsets[28])] ??
           MealStatus.provisional;
-  object.updatedAt = reader.readDateTime(offsets[27]);
-  object.userEditedKcal = reader.readBool(offsets[28]);
-  object.userNote = reader.readString(offsets[29]);
+  object.updatedAt = reader.readDateTime(offsets[29]);
+  object.userEditedKcal = reader.readBool(offsets[30]);
+  object.userNote = reader.readString(offsets[31]);
   return object;
 }
 
@@ -389,34 +409,38 @@ P _mealDeserializeProp<P>(
     case 15:
       return (reader.readStringOrNull(offset)) as P;
     case 16:
-      return (reader.readBoolOrNull(offset)) as P;
-    case 17:
       return (reader.readStringOrNull(offset)) as P;
+    case 17:
+      return (reader.readBoolOrNull(offset)) as P;
     case 18:
       return (reader.readStringOrNull(offset)) as P;
     case 19:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readBoolOrNull(offset)) as P;
     case 20:
       return (reader.readStringOrNull(offset)) as P;
     case 21:
-      return (reader.readLong(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 22:
-      return (reader.readLong(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 23:
       return (reader.readLong(offset)) as P;
     case 24:
       return (reader.readLong(offset)) as P;
     case 25:
+      return (reader.readLong(offset)) as P;
+    case 26:
+      return (reader.readLong(offset)) as P;
+    case 27:
       return (_MealsourceValueEnumMap[reader.readStringOrNull(offset)] ??
           MealSource.aiPhoto) as P;
-    case 26:
+    case 28:
       return (_MealstatusValueEnumMap[reader.readStringOrNull(offset)] ??
           MealStatus.provisional) as P;
-    case 27:
-      return (reader.readDateTime(offset)) as P;
-    case 28:
-      return (reader.readBool(offset)) as P;
     case 29:
+      return (reader.readDateTime(offset)) as P;
+    case 30:
+      return (reader.readBool(offset)) as P;
+    case 31:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1917,6 +1941,152 @@ extension MealQueryFilter on QueryBuilder<Meal, Meal, QFilterCondition> {
     });
   }
 
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'planDetailJson',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'planDetailJson',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'planDetailJson',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'planDetailJson',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'planDetailJson',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'planDetailJson',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'planDetailJson',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'planDetailJson',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonContains(
+      String value,
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'planDetailJson',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonMatches(
+      String pattern,
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'planDetailJson',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'planDetailJson',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planDetailJsonIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'planDetailJson',
+        value: '',
+      ));
+    });
+  }
+
   QueryBuilder<Meal, Meal, QAfterFilterCondition> planFollowedIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(const FilterCondition.isNull(
@@ -2083,6 +2253,32 @@ extension MealQueryFilter on QueryBuilder<Meal, Meal, QFilterCondition> {
       return query.addFilterCondition(FilterCondition.greaterThan(
         property: r'planRef',
         value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planRefiningIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'planRefining',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planRefiningIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'planRefining',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> planRefiningEqualTo(
+      bool? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'planRefining',
+        value: value,
       ));
     });
   }
@@ -3437,6 +3633,18 @@ extension MealQuerySortBy on QueryBuilder<Meal, Meal, QSortBy> {
     });
   }
 
+  QueryBuilder<Meal, Meal, QAfterSortBy> sortByPlanDetailJson() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planDetailJson', Sort.asc);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterSortBy> sortByPlanDetailJsonDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planDetailJson', Sort.desc);
+    });
+  }
+
   QueryBuilder<Meal, Meal, QAfterSortBy> sortByPlanFollowed() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'planFollowed', Sort.asc);
@@ -3458,6 +3666,18 @@ extension MealQuerySortBy on QueryBuilder<Meal, Meal, QSortBy> {
   QueryBuilder<Meal, Meal, QAfterSortBy> sortByPlanRefDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'planRef', Sort.desc);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterSortBy> sortByPlanRefining() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planRefining', Sort.asc);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterSortBy> sortByPlanRefiningDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planRefining', Sort.desc);
     });
   }
 
@@ -3811,6 +4031,18 @@ extension MealQuerySortThenBy on QueryBuilder<Meal, Meal, QSortThenBy> {
     });
   }
 
+  QueryBuilder<Meal, Meal, QAfterSortBy> thenByPlanDetailJson() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planDetailJson', Sort.asc);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterSortBy> thenByPlanDetailJsonDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planDetailJson', Sort.desc);
+    });
+  }
+
   QueryBuilder<Meal, Meal, QAfterSortBy> thenByPlanFollowed() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'planFollowed', Sort.asc);
@@ -3832,6 +4064,18 @@ extension MealQuerySortThenBy on QueryBuilder<Meal, Meal, QSortThenBy> {
   QueryBuilder<Meal, Meal, QAfterSortBy> thenByPlanRefDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'planRef', Sort.desc);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterSortBy> thenByPlanRefining() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planRefining', Sort.asc);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterSortBy> thenByPlanRefiningDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'planRefining', Sort.desc);
     });
   }
 
@@ -4081,6 +4325,14 @@ extension MealQueryWhereDistinct on QueryBuilder<Meal, Meal, QDistinct> {
     });
   }
 
+  QueryBuilder<Meal, Meal, QDistinct> distinctByPlanDetailJson(
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'planDetailJson',
+          caseSensitive: caseSensitive);
+    });
+  }
+
   QueryBuilder<Meal, Meal, QDistinct> distinctByPlanFollowed() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'planFollowed');
@@ -4091,6 +4343,12 @@ extension MealQueryWhereDistinct on QueryBuilder<Meal, Meal, QDistinct> {
       {bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'planRef', caseSensitive: caseSensitive);
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QDistinct> distinctByPlanRefining() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'planRefining');
     });
   }
 
@@ -4278,6 +4536,12 @@ extension MealQueryProperty on QueryBuilder<Meal, Meal, QQueryProperty> {
     });
   }
 
+  QueryBuilder<Meal, String?, QQueryOperations> planDetailJsonProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'planDetailJson');
+    });
+  }
+
   QueryBuilder<Meal, bool?, QQueryOperations> planFollowedProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'planFollowed');
@@ -4287,6 +4551,12 @@ extension MealQueryProperty on QueryBuilder<Meal, Meal, QQueryProperty> {
   QueryBuilder<Meal, String?, QQueryOperations> planRefProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'planRef');
+    });
+  }
+
+  QueryBuilder<Meal, bool?, QQueryOperations> planRefiningProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'planRefining');
     });
   }
 

@@ -25,6 +25,7 @@ class _Recorder extends MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
+    PlanDetail? detail,
   }) async {
     this.plan = plan;
     this.selection = selection;

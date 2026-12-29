@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../plan/logic/plan_logic.dart';
 import '../../plan/providers/plan_provider.dart';
 import '../../plan/widgets/plan_slot_sheet.dart';
+import '../../plan/widgets/portion_input.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 import 'meal_time_row.dart';
@@ -172,6 +173,15 @@ class MealDetailSheet extends ConsumerWidget {
                 _MacroRow(meal: meal, isDark: isDark),
 
                 if (meal.source == MealSource.plan) ...[
+                  if (PlanDetail.decode(meal.planDetailJson).offPlan) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      meal.planRefining == true
+                          ? 'Conferindo itens fora do plano…'
+                          : offPlanUnknownText,
+                      style: GemaTextStyles.body.copyWith(color: text),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Text(
                     'Valores estimados pelo plano. Óleo de preparo e temperos não estão incluídos.',
@@ -453,44 +463,59 @@ class _MacroRow extends StatelessWidget {
         color: surfaceVar,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
+      child: Column(
         children: [
-          _cell(
-            meal.source == MealSource.plan
-                ? '~${meal.kcalPoint}'
-                : '${meal.kcalPoint}',
-            'kcal',
-            primary,
-            textSub,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _cell(
+                meal.source == MealSource.plan
+                    ? '~${meal.kcalPoint}'
+                    : '${meal.kcalPoint}',
+                'kcal',
+                primary,
+                textSub,
+              ),
+              _cell('${meal.proteinPoint}g', 'prot', proteinColor, textSub),
+              _cell('${meal.carbPoint}g', 'carb', carbColor, textSub),
+              _cell('${meal.fatPoint}g', 'gord', fatColor, textSub),
+            ],
           ),
-          _cell('${meal.proteinPoint}g', 'prot', proteinColor, textSub),
-          _cell('${meal.carbPoint}g', 'carb', carbColor, textSub),
-          _cell('${meal.fatPoint}g', 'gord', fatColor, textSub),
-          if (meal.kcalMin != meal.kcalMax)
-            _cell(
-              '${meal.kcalMin}–${meal.kcalMax}',
-              'intervalo',
-              text,
-              textSub,
+          // On its own line: five cells do not fit a narrow screen.
+          if (meal.kcalMin != meal.kcalMax) ...[
+            const SizedBox(height: 8),
+            Text(
+              'intervalo: ${meal.kcalMin}–${meal.kcalMax} kcal',
+              style: GemaTextStyles.label.copyWith(color: text),
+              textAlign: TextAlign.center,
             ),
+          ],
         ],
       ),
     );
   }
 
   Widget _cell(String value, String label, Color valueColor, Color labelColor) {
-    return Column(
-      children: [
-        Text(value, style: GemaTextStyles.title.copyWith(color: valueColor)),
-        Text(
-          label,
-          style: GemaTextStyles.micro.copyWith(
-            color: labelColor,
-            letterSpacing: 0,
-          ),
+    // Shrinks instead of overflowing on narrow screens with large text.
+    return Flexible(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: GemaTextStyles.title.copyWith(color: valueColor),
+            ),
+            Text(
+              label,
+              style: GemaTextStyles.micro.copyWith(
+                color: labelColor,
+                letterSpacing: 0,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

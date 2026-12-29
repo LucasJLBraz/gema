@@ -18,6 +18,7 @@ class PlanGroupPicker extends StatelessWidget {
     required this.noteFor,
     required this.onToggleOpen,
     required this.onChoose,
+    this.footer = const SizedBox.shrink(),
   });
 
   final PlanDoc plan;
@@ -32,6 +33,9 @@ class PlanGroupPicker extends StatelessWidget {
 
   /// `null` means the user did not eat anything from this group.
   final ValueChanged<String?> onChoose;
+
+  /// Shown under the closed group, above its divider.
+  final Widget footer;
 
   @override
   Widget build(BuildContext context) {
@@ -199,8 +203,10 @@ class PlanGroupPicker extends StatelessWidget {
                 ],
               ),
             const SizedBox(height: 6),
-          ] else
+          ] else ...[
+            footer,
             Divider(height: 1, color: divider),
+          ],
         ],
       ),
     );
