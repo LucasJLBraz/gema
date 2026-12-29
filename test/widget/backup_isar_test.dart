@@ -113,6 +113,8 @@ Future<void> _seedAllNineCollections(Isar isar) async {
     ..measuredOn = DateTime(2026, 12, 28)
     ..weightKg = 78.6
     ..bodyFatPct = 16.2
+    ..bodyFatWatchPct = 17.0
+    ..bodyFatScalePct = 15.4
     ..note = 'Em jejum';
 
   final goal = Goal()
@@ -412,6 +414,8 @@ void main() {
       expect(weight.measuredOn, DateTime(2026, 12, 28));
       expect(weight.weightKg, 78.6);
       expect(weight.bodyFatPct, 16.2);
+      expect(weight.bodyFatWatchPct, 17.0);
+      expect(weight.bodyFatScalePct, 15.4);
       expect(weight.note, 'Em jejum');
 
       final goal = (await db.isar.goals.get(401))!;

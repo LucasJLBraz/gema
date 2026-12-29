@@ -55,6 +55,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   // Cached original weight to detect changes
   double? _originalWeightKg;
+  String _originalBfText = '';
 
   static const _activityOptions = [
     (1.2, 'Sedentário', 'pouco ou sem exercício'),
@@ -80,6 +81,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _heightCtrl.text = goal.heightCm.toStringAsFixed(0);
       _ageCtrl.text = goal.ageYears.toString();
       _bfCtrl.text = goal.bodyFatPct?.toStringAsFixed(1) ?? '';
+      _originalBfText = _bfCtrl.text;
       _isMale = goal.isMale;
       _goalType = goal.goalType;
       _activityFactor = goal.priorActivityFactor ?? 1.55;
@@ -166,9 +168,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // Log new weight entry only if the value changed
       if (_originalWeightKg == null ||
           (weightKg - _originalWeightKg!).abs() > 0.05) {
+        // An untouched prefill is not a new body-fat measurement.
         await ref
             .read(weightNotifierProvider.notifier)
-            .log(weightKg, bodyFatPct: bf);
+            .log(
+              weightKg,
+              bodyFatPct: _bfCtrl.text == _originalBfText ? null : bf,
+            );
       }
 
       final apiKey = _apiKeyCtrl.text.trim();

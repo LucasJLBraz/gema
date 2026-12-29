@@ -39,7 +39,7 @@ final smoothedWeightsProvider =
 
 typedef SmoothedWeightsRef
     = AutoDisposeFutureProviderRef<List<(DateTime, double)>>;
-String _$weightNotifierHash() => r'c479d325fb8ae708a0ced38c4fd89dd8a1c7c844';
+String _$weightNotifierHash() => r'34d20d40dfdf0a42aaefa5aa5a3f592c8a15d447';
 
 /// See also [WeightNotifier].
 @ProviderFor(WeightNotifier)

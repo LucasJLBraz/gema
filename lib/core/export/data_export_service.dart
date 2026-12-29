@@ -53,13 +53,18 @@ String buildMealsCsv(List<Meal> meals) {
 
 /// Builds a pure RFC 4180 CSV string for [weights].
 String buildWeightsCsv(List<WeightEntry> weights) {
-  final buffer = StringBuffer('data,peso_kg,gordura_corporal_pct\n');
+  final buffer = StringBuffer(
+    'data,peso_kg,gordura_corporal_pct,'
+    'gordura_relogio_pct,gordura_balanca_pct\n',
+  );
   for (final w in weights) {
     buffer.writeln(
       formatCsvRow([
         _formatCsvDate(w.measuredOn),
         w.weightKg,
         w.bodyFatPct ?? '',
+        w.bodyFatWatchPct ?? '',
+        w.bodyFatScalePct ?? '',
       ]),
     );
   }

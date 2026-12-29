@@ -10,6 +10,7 @@ import '../meals/providers/meal_provider.dart';
 import '../meals/screens/describe_meal_sheet.dart';
 import '../meals/widgets/quick_add_sheet.dart';
 import '../water/providers/water_provider.dart';
+import '../weight/widgets/morning_weight_card.dart';
 import 'widgets/calorie_ring.dart';
 import 'widgets/macro_bars.dart';
 import 'widgets/meal_list_tile.dart';
@@ -127,6 +128,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    const MorningWeightCard(),
                     const SizedBox(height: 20),
 
                     // Progress card

@@ -10,6 +10,10 @@ class WeightEntry {
   late DateTime measuredOn;
 
   late double weightKg;
+
+  /// Combined value read by every consumer.
   double? bodyFatPct;
+  double? bodyFatWatchPct;
+  double? bodyFatScalePct;
   String? note;
 }
