@@ -169,8 +169,14 @@ void main() {
       const Scaffold(body: QuickAddSheet()),
       overrides: [mealQueueNotifierProvider.overrideWith(() => queue)],
     );
-    await tester.enterText(find.byType(TextField).at(0), '500');
-    await tester.enterText(find.byType(TextField).at(1), '32');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Calorias (kcal)'),
+      '500',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Proteína (g, opcional)'),
+      '32',
+    );
     await tester.tap(find.text('Adicionar'));
     await tester.pump();
     expect(queue.created.single.kcal, 500);
@@ -185,7 +191,10 @@ void main() {
       const Scaffold(body: QuickAddSheet()),
       overrides: [mealQueueNotifierProvider.overrideWith(() => queue)],
     );
-    await tester.enterText(find.byType(TextField).at(0), '500');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Calorias (kcal)'),
+      '500',
+    );
     await tester.tap(find.text('Adicionar'));
     await tester.pump();
     expect(queue.created.single.protein, 0);
@@ -225,7 +234,10 @@ void main() {
 
     await tester.tap(find.text('Digitar calorias'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), '400');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Calorias (kcal)'),
+      '400',
+    );
     await tester.tap(find.widgetWithText(ElevatedButton, 'Adicionar'));
     await tester.pumpAndSettle();
 

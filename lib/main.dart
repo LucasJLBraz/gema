@@ -8,6 +8,7 @@ import 'core/background/background_tasks.dart';
 import 'core/db/database.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
+import 'core/share/share_intake.dart';
 import 'core/theme/app_theme.dart';
 import 'features/meals/services/queue_processor.dart';
 import 'features/reminders/providers/reminder_provider.dart';
@@ -20,6 +21,7 @@ void main() async {
   await NotificationService.instance.syncAllRemindersSafe();
   await registerBackgroundTasks();
   QueueProcessor.instance.start();
+  unawaited(ShareIntake.instance.init());
   runApp(const ProviderScope(child: GemaApp()));
 }
 
@@ -53,6 +55,7 @@ class _GemaAppState extends ConsumerState<GemaApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    ref.watch(sharePresenterProvider);
 
     return MaterialApp.router(
       title: 'gema',

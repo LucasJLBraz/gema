@@ -227,8 +227,14 @@ void main() {
       await tester.tap(find.text('Digitar calorias'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField).first, '420');
-      await tester.enterText(find.byType(TextField).last, 'Vitamina');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Calorias (kcal)'),
+        '420',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'O que você comeu?'),
+        'Vitamina',
+      );
       await tester.tap(find.text('Adicionar'));
       await tester.pumpAndSettle();
 

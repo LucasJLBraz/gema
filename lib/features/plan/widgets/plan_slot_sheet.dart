@@ -10,6 +10,7 @@ import '../../meals/providers/meal_provider.dart';
 import '../../meals/screens/describe_meal_sheet.dart';
 import '../../meals/widgets/quick_add_sheet.dart';
 import '../../reminders/widgets/slot_time_control.dart';
+import '../logic/food_swap.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 import 'log_plan_slot.dart';
@@ -63,7 +64,8 @@ Future<bool?> openPlanSlot(
   return showPlanSlotSheet(
     context,
     plan: plan,
-    slot: slot,
+    // The state's slot may carry today's swap as an extra option.
+    slot: plan.slotById(slot.id) ?? slot,
     initialSelection: recorded == null
         ? slotState.initialSelection
         : PlanSelection(
@@ -108,6 +110,9 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   /// screen.
   String? _openGroupId;
 
+  /// Last plan option chosen per variant/group: what a swap stands in for.
+  final _referenceIds = <String, String>{};
+
   @override
   void initState() {
     super.initState();
@@ -123,16 +128,42 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
         v.id: v.id == _variantId
             ? {
                 for (final g in v.groups)
-                  g.id: List<String>.of(
-                    widget.initialSelection.groups[g.id] ?? g.defaultOptionIds,
-                  ),
+                  g.id: [
+                    // Unknown ids (restored backup, changed plan) are dropped.
+                    for (final id
+                        in widget.initialSelection.groups[g.id] ??
+                            g.defaultOptionIds)
+                      if (resolveOption(widget.plan, g, id) != null) id,
+                  ],
               }
             : {
                 for (final g in v.groups)
                   g.id: List<String>.of(g.defaultOptionIds),
               },
     };
+    for (final g in _activeVariant.groups) {
+      final id = _activeSelection[g.id]?.firstOrNull;
+      if (id != null && !isSwapId(id)) {
+        _referenceIds['${_activeVariant.id}/${g.id}'] = id;
+      }
+    }
   }
+
+  /// The plan plus the swaps chosen in the variant on screen.
+  PlanDoc get _planWithSwaps => withSwapOptions(
+    widget.plan,
+    widget.slot.id,
+    _activeVariant.id,
+    _activeSelection,
+  );
+
+  PlanOption _referenceOption(PlanGroup group) =>
+      group.optionById(
+        _referenceIds['${_activeVariant.id}/${group.id}'] ??
+            group.defaultOptionIds.firstOrNull ??
+            '',
+      ) ??
+      group.options.first;
 
   /// Now, or the slot's own time when its window is already over: someone
   /// logging lunch at night did not have lunch at night.
@@ -176,6 +207,9 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     HapticFeedback.selectionClick();
     setState(() {
       _activeSelection[group.id] = optionId == null ? [] : [optionId];
+      if (optionId != null && !isSwapId(optionId)) {
+        _referenceIds['${_activeVariant.id}/${group.id}'] = optionId;
+      }
       _openGroupId = null;
     });
   }
@@ -244,7 +278,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
             .read(mealQueueNotifierProvider.notifier)
             .savePlanMeal(
               editing.id,
-              plan: widget.plan,
+              plan: _planWithSwaps,
               slotId: widget.slot.id,
               variantId: _activeVariant.id,
               selection: _activeSelection,
@@ -256,7 +290,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
       final mealId = await ref
           .read(mealQueueNotifierProvider.notifier)
           .logPlanMeal(
-            plan: widget.plan,
+            plan: _planWithSwaps,
             slotId: widget.slot.id,
             variantId: _activeVariant.id,
             selection: _activeSelection,
@@ -417,9 +451,11 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
         : GemaColors.lightOnPrimCont;
 
     final variant = _activeVariant;
+    final swapped = _planWithSwaps;
     final totals = computeSelectionTotals(
-      plan: widget.plan,
-      variant: variant,
+      plan: swapped,
+      variant:
+          swapped.slotById(widget.slot.id)?.variantById(variant.id) ?? variant,
       selection: _activeSelection,
     );
 
@@ -506,6 +542,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                     plan: widget.plan,
                     group: group,
                     selectedId: _activeSelection[group.id]?.firstOrNull,
+                    reference: _referenceOption(group),
                     open: _openGroupId == group.id,
                     noteFor: _optionInfoText,
                     onToggleOpen: () => setState(
@@ -663,17 +700,26 @@ class _TotalCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(value, style: GemaTextStyles.title.copyWith(color: valueColor)),
-        Text(
-          label,
-          style: GemaTextStyles.micro.copyWith(
-            color: labelColor,
-            letterSpacing: 0,
-          ),
+    // Shrinks instead of overflowing on narrow screens with large text.
+    return Flexible(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: GemaTextStyles.title.copyWith(color: valueColor),
+            ),
+            Text(
+              label,
+              style: GemaTextStyles.micro.copyWith(
+                color: labelColor,
+                letterSpacing: 0,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

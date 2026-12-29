@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../../../core/share/share_intake.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/time/current_day_provider.dart';
 import '../logic/meal_time.dart';
@@ -21,12 +22,16 @@ class CaptureScreen extends ConsumerStatefulWidget {
     this.planSlotId,
     this.eatenAt,
     this.returnTo,
+    this.sharedPath,
   });
 
   final String? planRef;
   final String? planSlotId;
   final DateTime? eatenAt;
   final String? returnTo;
+
+  /// Cache copy of an image shared from another app. The camera stays off.
+  final String? sharedPath;
 
   @override
   ConsumerState<CaptureScreen> createState() => _CaptureScreenState();
@@ -44,7 +49,27 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   @override
   void initState() {
     super.initState();
-    _initCamera();
+    if (widget.sharedPath == null) {
+      _initCamera();
+    } else {
+      _initializing = false;
+      _capturedPhotoPath = widget.sharedPath;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handleShared());
+    }
+  }
+
+  Future<void> _handleShared() async {
+    final path = widget.sharedPath!;
+    if (!await File(path).exists()) return _failShared();
+    if (mounted) await _handleGalleryPhoto(path);
+  }
+
+  void _failShared() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text(sharedImageErrorMessage)));
+    context.pop();
   }
 
   Future<void> _initCamera() async {
@@ -116,13 +141,17 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       imageQuality: 90,
     );
     if (xFile == null || !mounted) return;
+    await _handleGalleryPhoto(xFile.path);
+  }
+
+  Future<void> _handleGalleryPhoto(String path) async {
     // A time already chosen (plan slot, past day) wins over the photo's.
     final now = ref.read(clockProvider)();
     final photoTime = widget.eatenAt == null
-        ? await galleryPhotoMealTime(xFile.path, now)
+        ? await galleryPhotoMealTime(path, now)
         : null;
     if (!mounted) return;
-    await _handleCapturedPhoto(xFile.path, photoTime: photoTime);
+    await _handleCapturedPhoto(path, photoTime: photoTime);
   }
 
   // Shared by both the camera shutter and the gallery pick, so the two
@@ -157,7 +186,13 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     final dir = await getApplicationDocumentsDirectory();
     final destPath =
         '${dir.path}/meal_${DateTime.now().millisecondsSinceEpoch}.jpg';
-    await File(sourcePath).copy(destPath);
+    try {
+      await File(sourcePath).copy(destPath);
+      if (sourcePath == widget.sharedPath) await File(sourcePath).delete();
+    } on FileSystemException {
+      if (sourcePath != widget.sharedPath) rethrow;
+      return _failShared();
+    }
 
     final mealId = await ref
         .read(mealQueueNotifierProvider.notifier)
@@ -224,7 +259,12 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
               // describing in the context sheet.
               Center(
                 child: _capturedPhotoPath != null
-                    ? Image.file(File(_capturedPhotoPath!), fit: BoxFit.contain)
+                    ? Image.file(
+                        File(_capturedPhotoPath!),
+                        fit: BoxFit.contain,
+                        // The shared cache copy is deleted once saved.
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      )
                     : AspectRatio(
                         aspectRatio: 1.0 / _controller!.value.aspectRatio,
                         child: CameraPreview(_controller!),
@@ -243,64 +283,66 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                       icon: const Icon(Icons.arrow_back, color: Colors.white),
                       onPressed: () => context.pop(),
                     ),
-                    _CircleBtn(
-                      icon: _flashOn ? Icons.flash_on : Icons.flash_off,
-                      size: 44,
-                      onTap: _toggleFlash,
-                      tooltip: _flashOn ? 'Desligar flash' : 'Ligar flash',
-                    ),
+                    if (widget.sharedPath == null)
+                      _CircleBtn(
+                        icon: _flashOn ? Icons.flash_on : Icons.flash_off,
+                        size: 44,
+                        onTap: _toggleFlash,
+                        tooltip: _flashOn ? 'Desligar flash' : 'Ligar flash',
+                      ),
                   ],
                 ),
               ),
 
               // Bottom controls: gallery + capture button
-              Positioned(
-                bottom: 32,
-                left: 0,
-                right: 0,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // Gallery button
-                    _CircleBtn(
-                      icon: Icons.photo_library_outlined,
-                      size: 52,
-                      onTap: _pickFromGallery,
-                      tooltip: 'Galeria',
-                    ),
-
-                    // Shutter
-                    GestureDetector(
-                      onTap: _capture,
-                      child: Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          border: Border.all(color: primary, width: 4),
-                        ),
-                        child: _capturing
-                            ? const Padding(
-                                padding: EdgeInsets.all(20),
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 3,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.camera_alt,
-                                size: 32,
-                                color: Colors.black,
-                              ),
+              if (widget.sharedPath == null)
+                Positioned(
+                  bottom: 32,
+                  left: 0,
+                  right: 0,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Gallery button
+                      _CircleBtn(
+                        icon: Icons.photo_library_outlined,
+                        size: 52,
+                        onTap: _pickFromGallery,
+                        tooltip: 'Galeria',
                       ),
-                    ),
 
-                    // Placeholder to balance layout
-                    const SizedBox(width: 52),
-                  ],
+                      // Shutter
+                      GestureDetector(
+                        onTap: _capture,
+                        child: Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white,
+                            border: Border.all(color: primary, width: 4),
+                          ),
+                          child: _capturing
+                              ? const Padding(
+                                  padding: EdgeInsets.all(20),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 3,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.camera_alt,
+                                  size: 32,
+                                  color: Colors.black,
+                                ),
+                        ),
+                      ),
+
+                      // Placeholder to balance layout
+                      const SizedBox(width: 52),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ],
         ),

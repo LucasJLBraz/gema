@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../../core/utils/text_normalization.dart';
 import '../../meals/models/meal.dart';
 import '../models/meal_plan.dart';
+import 'food_swap.dart';
 
 class PlanTotals {
   const PlanTotals({
@@ -492,20 +493,33 @@ List<ResolvedSlotState> resolveDaySlots({
       now: now,
       isLogged: slotLoggedToday.isNotEmpty,
     );
-    final selection = resolveInitialSelection(
+    var selection = resolveInitialSelection(
       slot: slot,
       historicalMeals: historicalMeals,
     );
+    var shownPlan = plan;
+    // A swap only lasts for its day: show what today's record holds.
+    final swapped = _recordedSwap(plan, slot, slotLoggedToday);
+    if (swapped != null) {
+      selection = swapped;
+      shownPlan = withSwapOptions(
+        plan,
+        slot.id,
+        swapped.variantId,
+        swapped.groups,
+      );
+    }
+    final shownSlot = shownPlan.slotById(slot.id)!;
     final variant =
-        slot.variantById(selection.variantId) ?? slot.variants.first;
+        shownSlot.variantById(selection.variantId) ?? shownSlot.variants.first;
     final totals = computeSelectionTotals(
-      plan: plan,
+      plan: shownPlan,
       variant: variant,
       selection: selection.groups,
     );
     result.add(
       ResolvedSlotState(
-        slot: slot,
+        slot: shownSlot,
         status: status,
         loggedMeals: List.unmodifiable(slotLoggedToday),
         initialSelection: selection,
@@ -514,4 +528,23 @@ List<ResolvedSlotState> resolveDaySlots({
     );
   }
   return List.unmodifiable(result);
+}
+
+/// The selection of the latest plan record among [meals] when it has a swap.
+PlanSelection? _recordedSwap(PlanDoc plan, PlanSlot slot, List<Meal> meals) {
+  final records = [
+    for (final m in meals)
+      if (m.planFollowed == true &&
+          m.planRef == plan.ref &&
+          slot.variantById(m.planVariantId ?? '') != null)
+        m,
+  ];
+  if (records.isEmpty) return null;
+  final latest = records.reduce((a, b) {
+    final cmp = a.capturedAt.compareTo(b.capturedAt);
+    return cmp > 0 || (cmp == 0 && a.id > b.id) ? a : b;
+  });
+  final groups = decodePlanSelection(latest.planSelectionJson);
+  if (!groups.values.any((ids) => ids.any(isSwapId))) return null;
+  return PlanSelection(variantId: latest.planVariantId!, groups: groups);
 }

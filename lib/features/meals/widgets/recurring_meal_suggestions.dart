@@ -96,7 +96,13 @@ class _SuggestionCard extends StatelessWidget {
               Text(suggestion.emoji!),
               const SizedBox(width: 6),
             ],
-            Text(suggestion.displayText),
+            Flexible(
+              child: Text(
+                suggestion.displayText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             const SizedBox(width: 6),
             Text(timeLabel, style: Theme.of(context).textTheme.bodySmall),
           ],

@@ -85,3 +85,10 @@ Origem: uso real do app e crítica do discovery de usabilidade da v1.2.0 (issue 
 **Pendente**
 - Testar em aparelho: ações "Comi" e "Bebi", EXIF da galeria, pedido em texto com chave real.
 - Tarefas de segundo plano vazias em `background_tasks.dart`: a fila só anda com o app aberto. A limpeza de fotos fica desligada por decisão do autor (guardar fotos por enquanto).
+
+## Trocar, buscar e compartilhar (2026-12-28, v1.5.0)
+
+- Troca por outro alimento do plano, offline (QW-2). Só alimentos que o nutricionista já usou. Proteína: a porção sobe até 25% das calorias da opção original e precisa manter metade da proteína; igualar só a proteína sugeria 170 g de queijo no lugar do frango. Feijão e vegetais não têm troca.
+- Busca local no registro rápido: produtos escaneados e refeições dos últimos 60 dias (QW-3).
+- "Compartilhar" do Android com foto ou texto (NV-1). `launchMode` passou a `singleTask`.
+- **Testar em aparelho:** compartilhar com o app fechado e aberto, foto HEIC, e abrir a galeria pelo app depois da mudança de `launchMode`.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../logic/food_swap.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 
@@ -12,6 +13,7 @@ class PlanGroupPicker extends StatelessWidget {
     required this.plan,
     required this.group,
     required this.selectedId,
+    required this.reference,
     required this.open,
     required this.noteFor,
     required this.onToggleOpen,
@@ -21,6 +23,9 @@ class PlanGroupPicker extends StatelessWidget {
   final PlanDoc plan;
   final PlanGroup group;
   final String? selectedId;
+
+  /// Plan option that the other foods of the plan are matched against.
+  final PlanOption reference;
   final bool open;
   final String? Function(PlanOption option) noteFor;
   final VoidCallback onToggleOpen;
@@ -41,9 +46,18 @@ class PlanGroupPicker extends StatelessWidget {
         ? GemaColors.darkOutline
         : GemaColors.lightOutlineVar;
 
-    final selected = selectedId == null ? null : group.optionById(selectedId!);
-    // A single option has nothing to swap: the row itself marks it as eaten.
-    final single = group.options.length == 1;
+    final selected = selectedId == null
+        ? null
+        : resolveOption(plan, group, selectedId!);
+    final swaps = swapCandidates(plan, group, reference);
+    // Keep the chosen swap listed even if the reference no longer suggests it.
+    if (selected != null &&
+        isSwapId(selected.id) &&
+        swaps.every((o) => o.id != selected.id)) {
+      swaps.insert(0, selected);
+    }
+    // Nothing to swap: the row itself marks the option as eaten.
+    final single = group.options.length == 1 && swaps.isEmpty;
     final shown = selected ?? (single ? group.options.first : null);
     final totals = selected == null
         ? PlanTotals.zero
@@ -176,11 +190,36 @@ class PlanGroupPicker extends StatelessWidget {
               selected: selected == null,
               onTap: () => onChoose(null),
             ),
+            if (swaps.isNotEmpty)
+              _SwapSection(
+                initiallyExpanded: selected != null && isSwapId(selected.id),
+                rows: [
+                  for (final option in swaps)
+                    _swapRow(option, totals, option.id == selectedId),
+                ],
+              ),
             const SizedBox(height: 6),
           ] else
             Divider(height: 1, color: divider),
         ],
       ),
+    );
+  }
+
+  Widget _swapRow(PlanOption option, PlanTotals current, bool isSelected) {
+    final next = computeOptionTotals(plan: plan, option: option);
+    final showFat =
+        (next.kcal - current.kcal).abs() > 60 ||
+        (next.fat - current.fat).abs() > 8;
+    return _OptionRow(
+      label: option.label,
+      measure: option.measure,
+      selected: isSelected,
+      change: isSelected ? null : _change(next, current),
+      fat: isSelected || !showFat
+          ? null
+          : _signed(next.fat - current.fat, 'g gord.'),
+      onTap: () => onChoose(option.id),
     );
   }
 
@@ -202,6 +241,7 @@ class _OptionRow extends StatelessWidget {
     this.measure,
     this.note,
     this.change,
+    this.fat,
   });
 
   final String label;
@@ -209,6 +249,7 @@ class _OptionRow extends StatelessWidget {
   final String? note;
   final bool selected;
   final (String, String)? change;
+  final String? fat;
   final VoidCallback onTap;
 
   @override
@@ -264,6 +305,7 @@ class _OptionRow extends StatelessWidget {
                         style: GemaTextStyles.label.copyWith(color: text),
                       ),
                       Text(protein, style: detail),
+                      if (fat != null) Text(fat!, style: detail),
                     ],
                   ),
                 ],
@@ -272,6 +314,61 @@ class _OptionRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Other foods of the plan, closed until asked for.
+class _SwapSection extends StatefulWidget {
+  const _SwapSection({required this.initiallyExpanded, required this.rows});
+
+  final bool initiallyExpanded;
+  final List<Widget> rows;
+
+  @override
+  State<_SwapSection> createState() => _SwapSectionState();
+}
+
+class _SwapSectionState extends State<_SwapSection> {
+  late bool _expanded = widget.initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _expanded,
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Outros alimentos do plano',
+                        style: GemaTextStyles.label.copyWith(color: primary),
+                      ),
+                    ),
+                    Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 20,
+                      color: primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_expanded) ...widget.rows,
+      ],
     );
   }
 }

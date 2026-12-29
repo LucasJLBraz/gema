@@ -13,6 +13,8 @@ import '../../features/plan/screens/plan_screen.dart';
 import '../../features/products/screens/barcode_screen.dart';
 import '../../features/reminders/providers/reminder_provider.dart';
 import '../../features/settings/settings_screen.dart';
+import '../share/share_intake.dart';
+import '../share/share_presenter.dart';
 import '../shell/main_shell.dart';
 
 part 'app_router.g.dart';
@@ -82,6 +84,7 @@ GoRouter router(Ref ref) {
             planSlotId: qp['planSlotId'],
             eatenAt: _parseEatenAt(qp['eatenAtMs']),
             returnTo: qp['returnTo'],
+            sharedPath: state.extra is String ? state.extra! as String : null,
           );
         },
       ),
@@ -115,3 +118,14 @@ GoRouter router(Ref ref) {
   ref.onDispose(goRouter.dispose);
   return goRouter;
 }
+
+/// Keeps shared content flowing into the current router.
+final sharePresenterProvider = Provider.autoDispose<void>((ref) {
+  ref.onDispose(
+    presentSharedContent(
+      router: ref.watch(routerProvider),
+      intake: ref.watch(shareIntakeProvider),
+      isOnboarded: () => ref.read(onboardingGuardProvider).isComplete(),
+    ),
+  );
+});
