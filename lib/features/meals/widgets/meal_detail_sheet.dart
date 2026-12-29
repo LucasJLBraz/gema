@@ -11,6 +11,7 @@ import '../../plan/providers/plan_provider.dart';
 import '../../plan/widgets/plan_slot_sheet.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
+import 'meal_time_row.dart';
 
 /// Shows a bottom sheet with full meal details. Returns true if meal was deleted.
 Future<bool?> showMealDetail(BuildContext context, Meal meal) {
@@ -155,6 +156,16 @@ class MealDetailSheet extends ConsumerWidget {
                   ),
                 ],
 
+                const SizedBox(height: 12),
+                // The sheet holds a snapshot: the new time goes into it, so the
+                // row and "Corrigir" use it.
+                StatefulBuilder(
+                  builder: (_, setRow) => MealTimeRow(
+                    mealId: meal.id,
+                    capturedAt: meal.capturedAt,
+                    onChanged: (t) => setRow(() => meal.capturedAt = t),
+                  ),
+                ),
                 const SizedBox(height: 16),
 
                 // Macros row

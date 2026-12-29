@@ -19,19 +19,34 @@ class OpenFoodFactsResult {
   final double fat100g;
 }
 
+/// The lookup could not be done (no connection, timeout, server error), which
+/// says nothing about the product being there.
+class OpenFoodFactsUnavailable implements Exception {}
+
 class OpenFoodFactsService {
+  OpenFoodFactsService({http.Client? client})
+    : _client = client ?? http.Client();
+
+  final http.Client _client;
+
   static const _baseUrl = 'https://world.openfoodfacts.org/api/v2/product';
   static const _fields = 'product_name,brands,nutriments';
 
+  /// `null` when the product is unknown.
   Future<OpenFoodFactsResult?> lookup(String barcode) async {
+    final http.Response res;
     try {
       final uri = Uri.parse('$_baseUrl/$barcode.json?fields=$_fields');
-      final res = await http
+      res = await _client
           .get(uri, headers: {'User-Agent': 'GemaApp/1.0'})
           .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      throw OpenFoodFactsUnavailable();
+    }
+    if (res.statusCode == 404) return null;
+    if (res.statusCode != 200) throw OpenFoodFactsUnavailable();
 
-      if (res.statusCode != 200) return null;
-
+    try {
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       if (body['status'] != 1) return null;
 

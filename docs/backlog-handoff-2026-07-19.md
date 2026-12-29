@@ -65,3 +65,23 @@ Para qualquer item acima, o fluxo é o mesmo já seguido para os bugs #5/#6: inv
 - PR #42: cartão de peso pela manhã e gordura corporal de relógio e balança, com média e viés entre aparelhos.
 - PR #43 (issue #33): fontes do design embarcadas, contraste dos tokens, ação "Comi" no lembrete, rodapé fixo na refeição do plano. Segunda rodada: troca de alimentos por linha com diferença de kcal e proteína, correção de refeição já registrada, lista de compras recolhida, Configurações reordenadas, `ColorScheme` completo e onboarding que aceita vírgula decimal. Falta testar em aparelho a ação "Comi" com o app aberto e fechado.
 - Pendente: no gráfico de peso, os pontos "Peso cru" são desenhados com os valores suavizados.
+
+## Mercado, lembretes, água e hora da refeição (2026-12-28, v1.4.0)
+
+Origem: uso real do app e crítica do discovery de usabilidade da v1.2.0 (issue #40).
+
+**O que mudou**
+- Alimento genérico do plano ("Fruta", "Legumes cozidos") vira produto comprável, a partir de um catálogo local (`lib/features/plan/logic/market_catalog.dart`). Os produtos citados pelo nutricionista vêm primeiro. Pesos são médias de compra.
+- Dias por opção, nível de variedade e embalagens reais (pacote, lata, dúzia). Pedido em texto livre com Gemini ("sem peixe, mais batata doce"), sempre como rascunho.
+- Horário próprio por refeição sem alterar o JSON do plano, vários avisos por refeição, água antes de cada refeição e ao acordar, garrafa de tamanho livre, meta de água editável e ação "Bebi" no aviso.
+- Hora da refeição visível e editável. Foto da galeria usa a data do EXIF (até 7 dias). Registro em dia passado.
+
+**Crítica do discovery**
+- Ponto cego: tratava a lista de mercado como pronta e propunha recursos sobre ela (AV-3). A lista não era comprável.
+- Já entregue desde então: match do plano por foto (AV-2, PR #41) e ação "Comi" (parte de QW-1, PR #43).
+- Fortes, por usarem dado que já existe: troca offline de alimento (QW-2), busca no Quick Add (QW-3), compartilhar foto com o app (NV-1).
+- Adiar: orçamento semanal (NV-5), ritmo e horários (AV-4) e sugestor de refeições (AV-3). Dependem de semanas de hora correta e de estoque confiável. O TDEE empírico (AV-1) herda o erro da estimativa por foto.
+
+**Pendente**
+- Testar em aparelho: ações "Comi" e "Bebi", EXIF da galeria, pedido em texto com chave real.
+- Tarefas de segundo plano vazias em `background_tasks.dart`: a fila só anda com o app aberto. A limpeza de fotos fica desligada por decisão do autor (guardar fotos por enquanto).

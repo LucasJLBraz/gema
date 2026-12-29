@@ -143,6 +143,60 @@ PlanTotals computeOptionTotals({
   );
 }
 
+/// Formats minutes since midnight as `HH:mm`.
+String formatClockMinutes(int minutes) =>
+    '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
+    '${(minutes % 60).toString().padLeft(2, '0')}';
+
+/// Returns [plan] with the meal times in [slotMinutes] (slot id -> minutes
+/// since midnight) in place of the planned ones, slots reordered by time (ties
+/// keep plan order). The stored JSON is never touched. Unknown ids and values
+/// outside the day are ignored; returns [plan] itself when nothing changes.
+PlanDoc applySlotTimes(PlanDoc plan, Map<String, int> slotMinutes) {
+  var changed = false;
+  final slots = <PlanSlot>[];
+  for (final slot in plan.slots) {
+    final minutes = slotMinutes[slot.id];
+    if (minutes == null ||
+        minutes < 0 ||
+        minutes >= 24 * 60 ||
+        minutes == slot.timeMinutes) {
+      slots.add(slot);
+      continue;
+    }
+    changed = true;
+    slots.add(
+      PlanSlot(
+        id: slot.id,
+        label: slot.label,
+        time: formatClockMinutes(minutes),
+        timeMinutes: minutes,
+        emoji: slot.emoji,
+        variants: slot.variants,
+        notes: slot.notes,
+      ),
+    );
+  }
+  if (!changed) return plan;
+
+  // Dart's List.sort is not stable, so the plan position breaks ties.
+  final order = [for (var i = 0; i < slots.length; i++) i]
+    ..sort((a, b) {
+      final byTime = slots[a].timeMinutes.compareTo(slots[b].timeMinutes);
+      return byTime != 0 ? byTime : a.compareTo(b);
+    });
+  return PlanDoc(
+    format: plan.format,
+    schemaVersion: plan.schemaVersion,
+    planId: plan.planId,
+    revision: plan.revision,
+    name: plan.name,
+    foods: plan.foods,
+    slots: List.unmodifiable([for (final i in order) slots[i]]),
+    guidelines: plan.guidelines,
+  );
+}
+
 /// Computes the slot's status at local wall-clock time [now].
 ///
 /// Window for slot `i`: `[slot_i - 30 min, slot_{i+1} - 30 min)`,

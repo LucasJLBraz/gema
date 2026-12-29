@@ -262,8 +262,10 @@ void main() {
       expect(find.text('LATICÍNIOS'), findsOneWidget);
       expect(find.text('Pão francês'), findsOneWidget);
       expect(find.text('7 unidades'), findsOneWidget);
-      expect(find.text('1,3 kg'), findsOneWidget);
-      expect(find.text('à vontade'), findsOneWidget);
+      expect(find.text('1,4 kg'), findsOneWidget);
+      // "Folhas" is a generic salad: it is bought as lettuce.
+      expect(find.text('Alface'), findsOneWidget);
+      expect(find.text('3 pés'), findsOneWidget);
       expect(
         find.textContaining('não descontam o que você já tem em casa'),
         findsOneWidget,
@@ -396,7 +398,7 @@ void main() {
     expect(sharedPayload, isNotNull);
     expect(sharedPayload, contains('Padaria'));
     expect(sharedPayload, contains('Pão francês — 7 unidades'));
-    expect(sharedPayload, contains('Frango — 1,3 kg'));
-    expect(sharedPayload, contains('Folhas — à vontade'));
+    expect(sharedPayload, contains('Frango — 1,4 kg'));
+    expect(sharedPayload, contains('Alface — 3 pés (cerca de 750 g)'));
   });
 }

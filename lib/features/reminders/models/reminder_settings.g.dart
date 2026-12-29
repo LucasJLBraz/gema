@@ -18,18 +18,28 @@ const PlanReminderSettingSchema = CollectionSchema(
   name: r'PlanReminderSetting',
   id: -5592324905809067481,
   properties: {
-    r'enabled': PropertySchema(
+    r'customTimeMinutes': PropertySchema(
       id: 0,
+      name: r'customTimeMinutes',
+      type: IsarType.long,
+    ),
+    r'enabled': PropertySchema(
+      id: 1,
       name: r'enabled',
       type: IsarType.bool,
     ),
     r'leadMinutes': PropertySchema(
-      id: 1,
+      id: 2,
       name: r'leadMinutes',
       type: IsarType.long,
     ),
+    r'leadMinutesList': PropertySchema(
+      id: 3,
+      name: r'leadMinutesList',
+      type: IsarType.longList,
+    ),
     r'slotId': PropertySchema(
-      id: 2,
+      id: 4,
       name: r'slotId',
       type: IsarType.string,
     )
@@ -68,6 +78,12 @@ int _planReminderSettingEstimateSize(
   Map<Type, List<int>> allOffsets,
 ) {
   var bytesCount = offsets.last;
+  {
+    final value = object.leadMinutesList;
+    if (value != null) {
+      bytesCount += 3 + value.length * 8;
+    }
+  }
   bytesCount += 3 + object.slotId.length * 3;
   return bytesCount;
 }
@@ -78,9 +94,11 @@ void _planReminderSettingSerialize(
   List<int> offsets,
   Map<Type, List<int>> allOffsets,
 ) {
-  writer.writeBool(offsets[0], object.enabled);
-  writer.writeLong(offsets[1], object.leadMinutes);
-  writer.writeString(offsets[2], object.slotId);
+  writer.writeLong(offsets[0], object.customTimeMinutes);
+  writer.writeBool(offsets[1], object.enabled);
+  writer.writeLong(offsets[2], object.leadMinutes);
+  writer.writeLongList(offsets[3], object.leadMinutesList);
+  writer.writeString(offsets[4], object.slotId);
 }
 
 PlanReminderSetting _planReminderSettingDeserialize(
@@ -90,10 +108,12 @@ PlanReminderSetting _planReminderSettingDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = PlanReminderSetting();
-  object.enabled = reader.readBool(offsets[0]);
+  object.customTimeMinutes = reader.readLongOrNull(offsets[0]);
+  object.enabled = reader.readBool(offsets[1]);
   object.id = id;
-  object.leadMinutes = reader.readLong(offsets[1]);
-  object.slotId = reader.readString(offsets[2]);
+  object.leadMinutes = reader.readLong(offsets[2]);
+  object.leadMinutesList = reader.readLongList(offsets[3]);
+  object.slotId = reader.readString(offsets[4]);
   return object;
 }
 
@@ -105,10 +125,14 @@ P _planReminderSettingDeserializeProp<P>(
 ) {
   switch (propertyId) {
     case 0:
-      return (reader.readBool(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 1:
-      return (reader.readLong(offset)) as P;
+      return (reader.readBool(offset)) as P;
     case 2:
+      return (reader.readLong(offset)) as P;
+    case 3:
+      return (reader.readLongList(offset)) as P;
+    case 4:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -312,6 +336,80 @@ extension PlanReminderSettingQueryWhere
 extension PlanReminderSettingQueryFilter on QueryBuilder<PlanReminderSetting,
     PlanReminderSetting, QFilterCondition> {
   QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      customTimeMinutesIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'customTimeMinutes',
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      customTimeMinutesIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'customTimeMinutes',
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      customTimeMinutesEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'customTimeMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      customTimeMinutesGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'customTimeMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      customTimeMinutesLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'customTimeMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      customTimeMinutesBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'customTimeMinutes',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
       enabledEqualTo(bool value) {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.equalTo(
@@ -430,6 +528,169 @@ extension PlanReminderSettingQueryFilter on QueryBuilder<PlanReminderSetting,
         upper: upper,
         includeUpper: includeUpper,
       ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'leadMinutesList',
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'leadMinutesList',
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListElementEqualTo(int value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'leadMinutesList',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListElementGreaterThan(
+    int value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'leadMinutesList',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListElementLessThan(
+    int value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'leadMinutesList',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListElementBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'leadMinutesList',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListLengthEqualTo(int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'leadMinutesList',
+        length,
+        true,
+        length,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'leadMinutesList',
+        0,
+        true,
+        0,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'leadMinutesList',
+        0,
+        false,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListLengthLessThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'leadMinutesList',
+        0,
+        true,
+        length,
+        include,
+      );
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListLengthGreaterThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'leadMinutesList',
+        length,
+        include,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterFilterCondition>
+      leadMinutesListLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'leadMinutesList',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
     });
   }
 
@@ -579,6 +840,20 @@ extension PlanReminderSettingQueryLinks on QueryBuilder<PlanReminderSetting,
 extension PlanReminderSettingQuerySortBy
     on QueryBuilder<PlanReminderSetting, PlanReminderSetting, QSortBy> {
   QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterSortBy>
+      sortByCustomTimeMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'customTimeMinutes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterSortBy>
+      sortByCustomTimeMinutesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'customTimeMinutes', Sort.desc);
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterSortBy>
       sortByEnabled() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'enabled', Sort.asc);
@@ -623,6 +898,20 @@ extension PlanReminderSettingQuerySortBy
 
 extension PlanReminderSettingQuerySortThenBy
     on QueryBuilder<PlanReminderSetting, PlanReminderSetting, QSortThenBy> {
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterSortBy>
+      thenByCustomTimeMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'customTimeMinutes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterSortBy>
+      thenByCustomTimeMinutesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'customTimeMinutes', Sort.desc);
+    });
+  }
+
   QueryBuilder<PlanReminderSetting, PlanReminderSetting, QAfterSortBy>
       thenByEnabled() {
     return QueryBuilder.apply(this, (query) {
@@ -683,6 +972,13 @@ extension PlanReminderSettingQuerySortThenBy
 extension PlanReminderSettingQueryWhereDistinct
     on QueryBuilder<PlanReminderSetting, PlanReminderSetting, QDistinct> {
   QueryBuilder<PlanReminderSetting, PlanReminderSetting, QDistinct>
+      distinctByCustomTimeMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'customTimeMinutes');
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QDistinct>
       distinctByEnabled() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'enabled');
@@ -693,6 +989,13 @@ extension PlanReminderSettingQueryWhereDistinct
       distinctByLeadMinutes() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'leadMinutes');
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, PlanReminderSetting, QDistinct>
+      distinctByLeadMinutesList() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'leadMinutesList');
     });
   }
 
@@ -712,6 +1015,13 @@ extension PlanReminderSettingQueryProperty
     });
   }
 
+  QueryBuilder<PlanReminderSetting, int?, QQueryOperations>
+      customTimeMinutesProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'customTimeMinutes');
+    });
+  }
+
   QueryBuilder<PlanReminderSetting, bool, QQueryOperations> enabledProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'enabled');
@@ -722,6 +1032,13 @@ extension PlanReminderSettingQueryProperty
       leadMinutesProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'leadMinutes');
+    });
+  }
+
+  QueryBuilder<PlanReminderSetting, List<int>?, QQueryOperations>
+      leadMinutesListProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'leadMinutesList');
     });
   }
 
@@ -744,39 +1061,64 @@ const WaterReminderSettingSchema = CollectionSchema(
   name: r'WaterReminderSetting',
   id: -8807594189699005283,
   properties: {
-    r'dailyGoalMl': PropertySchema(
+    r'beforeMeals': PropertySchema(
       id: 0,
+      name: r'beforeMeals',
+      type: IsarType.bool,
+    ),
+    r'bottleMl': PropertySchema(
+      id: 1,
+      name: r'bottleMl',
+      type: IsarType.long,
+    ),
+    r'dailyGoalMl': PropertySchema(
+      id: 2,
       name: r'dailyGoalMl',
       type: IsarType.long,
     ),
     r'enabled': PropertySchema(
-      id: 1,
+      id: 3,
       name: r'enabled',
       type: IsarType.bool,
     ),
     r'endHour': PropertySchema(
-      id: 2,
+      id: 4,
       name: r'endHour',
       type: IsarType.long,
     ),
     r'endMinute': PropertySchema(
-      id: 3,
+      id: 5,
       name: r'endMinute',
       type: IsarType.long,
     ),
     r'intervalMinutes': PropertySchema(
-      id: 4,
+      id: 6,
       name: r'intervalMinutes',
       type: IsarType.long,
     ),
+    r'mealLeadMinutes': PropertySchema(
+      id: 7,
+      name: r'mealLeadMinutes',
+      type: IsarType.long,
+    ),
+    r'mealMl': PropertySchema(
+      id: 8,
+      name: r'mealMl',
+      type: IsarType.long,
+    ),
     r'startHour': PropertySchema(
-      id: 5,
+      id: 9,
       name: r'startHour',
       type: IsarType.long,
     ),
     r'startMinute': PropertySchema(
-      id: 6,
+      id: 10,
       name: r'startMinute',
+      type: IsarType.long,
+    ),
+    r'wakeMinutes': PropertySchema(
+      id: 11,
+      name: r'wakeMinutes',
       type: IsarType.long,
     )
   },
@@ -809,13 +1151,18 @@ void _waterReminderSettingSerialize(
   List<int> offsets,
   Map<Type, List<int>> allOffsets,
 ) {
-  writer.writeLong(offsets[0], object.dailyGoalMl);
-  writer.writeBool(offsets[1], object.enabled);
-  writer.writeLong(offsets[2], object.endHour);
-  writer.writeLong(offsets[3], object.endMinute);
-  writer.writeLong(offsets[4], object.intervalMinutes);
-  writer.writeLong(offsets[5], object.startHour);
-  writer.writeLong(offsets[6], object.startMinute);
+  writer.writeBool(offsets[0], object.beforeMeals);
+  writer.writeLong(offsets[1], object.bottleMl);
+  writer.writeLong(offsets[2], object.dailyGoalMl);
+  writer.writeBool(offsets[3], object.enabled);
+  writer.writeLong(offsets[4], object.endHour);
+  writer.writeLong(offsets[5], object.endMinute);
+  writer.writeLong(offsets[6], object.intervalMinutes);
+  writer.writeLong(offsets[7], object.mealLeadMinutes);
+  writer.writeLong(offsets[8], object.mealMl);
+  writer.writeLong(offsets[9], object.startHour);
+  writer.writeLong(offsets[10], object.startMinute);
+  writer.writeLong(offsets[11], object.wakeMinutes);
 }
 
 WaterReminderSetting _waterReminderSettingDeserialize(
@@ -825,14 +1172,19 @@ WaterReminderSetting _waterReminderSettingDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = WaterReminderSetting();
-  object.dailyGoalMl = reader.readLong(offsets[0]);
-  object.enabled = reader.readBool(offsets[1]);
-  object.endHour = reader.readLong(offsets[2]);
-  object.endMinute = reader.readLong(offsets[3]);
+  object.beforeMeals = reader.readBool(offsets[0]);
+  object.bottleMl = reader.readLongOrNull(offsets[1]);
+  object.dailyGoalMl = reader.readLong(offsets[2]);
+  object.enabled = reader.readBool(offsets[3]);
+  object.endHour = reader.readLong(offsets[4]);
+  object.endMinute = reader.readLong(offsets[5]);
   object.id = id;
-  object.intervalMinutes = reader.readLong(offsets[4]);
-  object.startHour = reader.readLong(offsets[5]);
-  object.startMinute = reader.readLong(offsets[6]);
+  object.intervalMinutes = reader.readLong(offsets[6]);
+  object.mealLeadMinutes = reader.readLongOrNull(offsets[7]);
+  object.mealMl = reader.readLongOrNull(offsets[8]);
+  object.startHour = reader.readLong(offsets[9]);
+  object.startMinute = reader.readLong(offsets[10]);
+  object.wakeMinutes = reader.readLongOrNull(offsets[11]);
   return object;
 }
 
@@ -844,19 +1196,29 @@ P _waterReminderSettingDeserializeProp<P>(
 ) {
   switch (propertyId) {
     case 0:
-      return (reader.readLong(offset)) as P;
-    case 1:
       return (reader.readBool(offset)) as P;
+    case 1:
+      return (reader.readLongOrNull(offset)) as P;
     case 2:
       return (reader.readLong(offset)) as P;
     case 3:
-      return (reader.readLong(offset)) as P;
+      return (reader.readBool(offset)) as P;
     case 4:
       return (reader.readLong(offset)) as P;
     case 5:
       return (reader.readLong(offset)) as P;
     case 6:
       return (reader.readLong(offset)) as P;
+    case 7:
+      return (reader.readLongOrNull(offset)) as P;
+    case 8:
+      return (reader.readLongOrNull(offset)) as P;
+    case 9:
+      return (reader.readLong(offset)) as P;
+    case 10:
+      return (reader.readLong(offset)) as P;
+    case 11:
+      return (reader.readLongOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
@@ -959,6 +1321,90 @@ extension WaterReminderSettingQueryWhere
 
 extension WaterReminderSettingQueryFilter on QueryBuilder<WaterReminderSetting,
     WaterReminderSetting, QFilterCondition> {
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> beforeMealsEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'beforeMeals',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> bottleMlIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'bottleMl',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> bottleMlIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'bottleMl',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> bottleMlEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'bottleMl',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> bottleMlGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'bottleMl',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> bottleMlLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'bottleMl',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> bottleMlBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'bottleMl',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
   QueryBuilder<WaterReminderSetting, WaterReminderSetting,
       QAfterFilterCondition> dailyGoalMlEqualTo(int value) {
     return QueryBuilder.apply(this, (query) {
@@ -1250,6 +1696,154 @@ extension WaterReminderSettingQueryFilter on QueryBuilder<WaterReminderSetting,
   }
 
   QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealLeadMinutesIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'mealLeadMinutes',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealLeadMinutesIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'mealLeadMinutes',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealLeadMinutesEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'mealLeadMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealLeadMinutesGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'mealLeadMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealLeadMinutesLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'mealLeadMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealLeadMinutesBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'mealLeadMinutes',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealMlIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'mealMl',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealMlIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'mealMl',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealMlEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'mealMl',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealMlGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'mealMl',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealMlLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'mealMl',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> mealMlBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'mealMl',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
       QAfterFilterCondition> startHourEqualTo(int value) {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.equalTo(
@@ -1360,6 +1954,80 @@ extension WaterReminderSettingQueryFilter on QueryBuilder<WaterReminderSetting,
       ));
     });
   }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> wakeMinutesIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'wakeMinutes',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> wakeMinutesIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'wakeMinutes',
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> wakeMinutesEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'wakeMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> wakeMinutesGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'wakeMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> wakeMinutesLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'wakeMinutes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting,
+      QAfterFilterCondition> wakeMinutesBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'wakeMinutes',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
 }
 
 extension WaterReminderSettingQueryObject on QueryBuilder<WaterReminderSetting,
@@ -1370,6 +2038,34 @@ extension WaterReminderSettingQueryLinks on QueryBuilder<WaterReminderSetting,
 
 extension WaterReminderSettingQuerySortBy
     on QueryBuilder<WaterReminderSetting, WaterReminderSetting, QSortBy> {
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByBeforeMeals() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'beforeMeals', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByBeforeMealsDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'beforeMeals', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByBottleMl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bottleMl', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByBottleMlDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bottleMl', Sort.desc);
+    });
+  }
+
   QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
       sortByDailyGoalMl() {
     return QueryBuilder.apply(this, (query) {
@@ -1441,6 +2137,34 @@ extension WaterReminderSettingQuerySortBy
   }
 
   QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByMealLeadMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealLeadMinutes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByMealLeadMinutesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealLeadMinutes', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByMealMl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealMl', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByMealMlDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealMl', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
       sortByStartHour() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'startHour', Sort.asc);
@@ -1467,10 +2191,52 @@ extension WaterReminderSettingQuerySortBy
       return query.addSortBy(r'startMinute', Sort.desc);
     });
   }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByWakeMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wakeMinutes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      sortByWakeMinutesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wakeMinutes', Sort.desc);
+    });
+  }
 }
 
 extension WaterReminderSettingQuerySortThenBy
     on QueryBuilder<WaterReminderSetting, WaterReminderSetting, QSortThenBy> {
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByBeforeMeals() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'beforeMeals', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByBeforeMealsDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'beforeMeals', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByBottleMl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bottleMl', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByBottleMlDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bottleMl', Sort.desc);
+    });
+  }
+
   QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
       thenByDailyGoalMl() {
     return QueryBuilder.apply(this, (query) {
@@ -1556,6 +2322,34 @@ extension WaterReminderSettingQuerySortThenBy
   }
 
   QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByMealLeadMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealLeadMinutes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByMealLeadMinutesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealLeadMinutes', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByMealMl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealMl', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByMealMlDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mealMl', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
       thenByStartHour() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'startHour', Sort.asc);
@@ -1582,10 +2376,38 @@ extension WaterReminderSettingQuerySortThenBy
       return query.addSortBy(r'startMinute', Sort.desc);
     });
   }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByWakeMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wakeMinutes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QAfterSortBy>
+      thenByWakeMinutesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wakeMinutes', Sort.desc);
+    });
+  }
 }
 
 extension WaterReminderSettingQueryWhereDistinct
     on QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct> {
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
+      distinctByBeforeMeals() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'beforeMeals');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
+      distinctByBottleMl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'bottleMl');
+    });
+  }
+
   QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
       distinctByDailyGoalMl() {
     return QueryBuilder.apply(this, (query) {
@@ -1622,6 +2444,20 @@ extension WaterReminderSettingQueryWhereDistinct
   }
 
   QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
+      distinctByMealLeadMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'mealLeadMinutes');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
+      distinctByMealMl() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'mealMl');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
       distinctByStartHour() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'startHour');
@@ -1634,6 +2470,13 @@ extension WaterReminderSettingQueryWhereDistinct
       return query.addDistinctBy(r'startMinute');
     });
   }
+
+  QueryBuilder<WaterReminderSetting, WaterReminderSetting, QDistinct>
+      distinctByWakeMinutes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'wakeMinutes');
+    });
+  }
 }
 
 extension WaterReminderSettingQueryProperty on QueryBuilder<
@@ -1641,6 +2484,20 @@ extension WaterReminderSettingQueryProperty on QueryBuilder<
   QueryBuilder<WaterReminderSetting, int, QQueryOperations> idProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'id');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, bool, QQueryOperations>
+      beforeMealsProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'beforeMeals');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, int?, QQueryOperations>
+      bottleMlProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'bottleMl');
     });
   }
 
@@ -1677,6 +2534,19 @@ extension WaterReminderSettingQueryProperty on QueryBuilder<
     });
   }
 
+  QueryBuilder<WaterReminderSetting, int?, QQueryOperations>
+      mealLeadMinutesProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'mealLeadMinutes');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, int?, QQueryOperations> mealMlProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'mealMl');
+    });
+  }
+
   QueryBuilder<WaterReminderSetting, int, QQueryOperations>
       startHourProperty() {
     return QueryBuilder.apply(this, (query) {
@@ -1688,6 +2558,13 @@ extension WaterReminderSettingQueryProperty on QueryBuilder<
       startMinuteProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'startMinute');
+    });
+  }
+
+  QueryBuilder<WaterReminderSetting, int?, QQueryOperations>
+      wakeMinutesProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'wakeMinutes');
     });
   }
 }

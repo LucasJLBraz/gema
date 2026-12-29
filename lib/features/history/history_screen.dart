@@ -8,8 +8,11 @@ import '../goals/providers/goal_provider.dart';
 import '../home/widgets/calorie_ring.dart';
 import '../home/widgets/macro_bars.dart';
 import '../home/widgets/meal_list_tile.dart';
+import '../meals/logic/meal_time.dart';
 import '../meals/models/meal.dart';
 import '../meals/providers/meal_provider.dart';
+import '../meals/screens/describe_meal_sheet.dart';
+import '../meals/widgets/quick_add_sheet.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
@@ -61,6 +64,33 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOut,
     );
+  }
+
+  Future<void> _addMeal() async {
+    final choice = await showModalBottomSheet<(_AddBy, DateTime)>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _AddMealSheet(day: _selectedDay),
+    );
+    if (choice == null || !mounted) return;
+    final (by, eatenAt) = choice;
+    switch (by) {
+      case _AddBy.kcal:
+        await showQuickAddSheet(context, eatenAt: eatenAt);
+      case _AddBy.describe:
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          builder: (_) =>
+              DescribeMealSheet(eatenAt: eatenAt, returnTo: '/history'),
+        );
+    }
   }
 
   @override
@@ -277,6 +307,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       ),
                     ),
                   Divider(color: divider, height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _addMeal,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Adicionar refeição'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
 
                   if (meals.isEmpty)
                     Padding(
@@ -305,6 +347,115 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
           const SliverToBoxAdapter(child: SizedBox(height: 32)),
         ],
+      ),
+    );
+  }
+}
+
+enum _AddBy { describe, kcal }
+
+/// Time on [day] plus how to record the meal. Pops both.
+class _AddMealSheet extends ConsumerStatefulWidget {
+  const _AddMealSheet({required this.day});
+
+  final DateTime day;
+
+  @override
+  ConsumerState<_AddMealSheet> createState() => _AddMealSheetState();
+}
+
+class _AddMealSheetState extends ConsumerState<_AddMealSheet> {
+  late DateTime _eatenAt = defaultMealTimeForDay(
+    widget.day,
+    ref.read(clockProvider)(),
+  );
+  String? _error;
+
+  Future<void> _pickTime() async {
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_eatenAt),
+      helpText: 'Horário da refeição',
+      cancelText: 'Cancelar',
+      confirmText: 'OK',
+      hourLabelText: 'Hora',
+      minuteLabelText: 'Minuto',
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (time == null || !mounted) return;
+    final day = widget.day;
+    final picked = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      time.hour,
+      time.minute,
+    );
+    setState(() {
+      if (isValidMealTime(picked, ref.read(clockProvider)())) {
+        _eatenAt = picked;
+        _error = null;
+      } else {
+        _error = 'Escolha um horário que já passou.';
+      }
+    });
+  }
+
+  void _choose(_AddBy by) => Navigator.of(context).pop((by, _eatenAt));
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = isDark ? GemaColors.darkText : GemaColors.lightText;
+    final errorColor = isDark ? GemaColors.darkError : GemaColors.lightError;
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Adicionar refeição',
+              style: GemaTextStyles.headline.copyWith(color: text),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.schedule),
+              title: Text(
+                '${mealDayLabel(_eatenAt, ref.read(clockProvider)())}, '
+                '${formatMealTime(_eatenAt)}',
+                style: GemaTextStyles.dataMono.copyWith(
+                  color: text,
+                  fontSize: 15,
+                ),
+              ),
+              subtitle: const Text('Toque para mudar a hora'),
+              trailing: const Icon(Icons.edit_outlined, size: 18),
+              onTap: _pickTime,
+            ),
+            if (_error != null)
+              Text(
+                _error!,
+                style: GemaTextStyles.label.copyWith(color: errorColor),
+              ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: const Text('Descrever'),
+              onTap: () => _choose(_AddBy.describe),
+            ),
+            ListTile(
+              leading: const Icon(Icons.bolt_outlined),
+              title: const Text('Digitar calorias'),
+              onTap: () => _choose(_AddBy.kcal),
+            ),
+          ],
+        ),
       ),
     );
   }

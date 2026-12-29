@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/time/current_day_provider.dart';
+import '../logic/market_catalog.dart';
 import '../logic/plan_logic.dart';
 import '../logic/shopping_list_logic.dart';
 import '../models/meal_plan.dart';
 import '../models/shopping_list.dart';
 import '../providers/shopping_list_provider.dart';
+import 'market_picker_sheet.dart';
+import 'shopping_wish_field.dart';
 
 Future<bool?> showShoppingConfigSheet(
   BuildContext context, {
@@ -222,6 +225,72 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
     });
   }
 
+  void _stepOptionDays({
+    required PlanSlot slot,
+    required PlanVariant variant,
+    required PlanGroup group,
+    required ShoppingGroupConfig groupCfg,
+    required int groupDays,
+    required String optionId,
+    required int delta,
+  }) {
+    _updateVariantGroups(slot.id, variant.id, {
+      ...?_config.slots[slot.id]?.groupsByVariant[variant.id],
+      group.id: adjustGroupOptionDays(
+        group: group,
+        config: groupCfg,
+        groupDays: groupDays,
+        optionId: optionId,
+        delta: delta,
+      ),
+    });
+  }
+
+  Future<void> _pickProducts(PlanFood food) async {
+    final ids = await showMarketPickerSheet(
+      context,
+      plan: widget.plan,
+      config: _config,
+      food: food,
+    );
+    if (ids == null || !mounted) return;
+    setState(() => _config = _config.withMarketChoice(food.id, ids));
+  }
+
+  /// Chosen products of each generic food in [option], with the picker action.
+  List<Widget> _marketRows(PlanOption option, Color textSub) => [
+    for (final item in option.items)
+      if (widget.plan.foods[item.foodId] case final food?)
+        if (detectMarketFamily(food) != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 32),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    marketChoiceNames(
+                      resolveMarketChoices(
+                        plan: widget.plan,
+                        config: _config,
+                        food: food,
+                      ),
+                    ),
+                    style: GemaTextStyles.caption.copyWith(
+                      color: textSub,
+                      letterSpacing: 0,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _pickProducts(food),
+                  child: const Text('Escolher'),
+                ),
+              ],
+            ),
+          ),
+  ];
+
   Future<void> _submit() async {
     if (_saving) return;
     final error = validateShoppingConfig(config: _config, plan: widget.plan);
@@ -277,6 +346,8 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
       config: _config,
       plan: widget.plan,
     );
+
+    final variety = shoppingVariety(_config, widget.plan);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.88,
@@ -407,10 +478,14 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
                                   ),
                                 ),
                               ),
-                              Text(
-                                _formatDateLabel(_config.startsOn),
-                                style: GemaTextStyles.dataMono.copyWith(
-                                  color: primary,
+                              Flexible(
+                                flex: 3,
+                                child: Text(
+                                  _formatDateLabel(_config.startsOn),
+                                  textAlign: TextAlign.end,
+                                  style: GemaTextStyles.dataMono.copyWith(
+                                    color: primary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -427,6 +502,52 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
+                ShoppingWishField(
+                  plan: widget.plan,
+                  config: _config,
+                  onChanged: (next) => setState(() => _config = next),
+                ),
+                const SizedBox(height: 16),
+
+                if (variety.available) ...[
+                  Text(
+                    'Variedade',
+                    style: GemaTextStyles.label.copyWith(color: text),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 1, label: Text('Repetir')),
+                        ButtonSegment(value: 2, label: Text('2 opções')),
+                        ButtonSegment(value: 3, label: Text('3 opções')),
+                      ],
+                      selected: {if (variety.level != null) variety.level!},
+                      emptySelectionAllowed: true,
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(
+                        minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                      ),
+                      // Tapping the selected segment sends an empty set.
+                      onSelectionChanged: (next) {
+                        if (next.isEmpty) return;
+                        setState(
+                          () => _config = applyVariety(
+                            _config,
+                            widget.plan,
+                            next.first,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 // Per-slot configuration cards
                 for (final slot in widget.plan.slots)
@@ -478,20 +599,43 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
     );
   }
 
-  /// What this slot will buy, in one line per variant in use.
-  String _slotSummary(PlanSlot slot, ShoppingSlotConfig slotCfg) => [
-    for (final variant in slot.variants)
-      if (slotCfg.daysForVariant(variant.id) > 0)
-        [
-          for (final group in variant.groups)
-            for (final option in group.options)
-              if (group.isFixed ||
-                  (slotCfg.groupsByVariant[variant.id]?[group.id]?.optionIds
-                          .contains(option.id) ??
-                      false))
-                option.label,
-        ].join(' · '),
-  ].join('\n');
+  /// What this slot will buy, in one line per variant in use. Options that
+  /// share the days show how many each one gets.
+  String _slotSummary(PlanSlot slot, ShoppingSlotConfig slotCfg) {
+    final lines = <String>[];
+    for (final variant in slot.variants) {
+      final vDays = slotCfg.daysForVariant(variant.id);
+      if (vDays <= 0) continue;
+      final parts = <String>[];
+      for (final group in variant.groups) {
+        if (group.isFixed) {
+          parts.add(group.options.first.label);
+          continue;
+        }
+        final cfg = slotCfg.groupsByVariant[variant.id]?[group.id];
+        if (cfg == null) continue;
+        final groupDays = group.min == 0 ? (cfg.days ?? 0) : vDays;
+        final chosen = [
+          for (final option in group.options)
+            if (cfg.optionIds.contains(option.id)) option,
+        ];
+        if (groupDays <= 0 || chosen.isEmpty) continue;
+        final days = groupOptionDays(
+          group: group,
+          config: cfg,
+          groupDays: groupDays,
+        );
+        final showDays = chosen.length > 1 || groupDays < vDays;
+        for (var i = 0; i < chosen.length; i++) {
+          parts.add(
+            showDays ? '${chosen[i].label} ${_days(days[i])}' : chosen[i].label,
+          );
+        }
+      }
+      lines.add(parts.join(' · '));
+    }
+    return lines.join('\n');
+  }
 
   Widget _buildSlotCard({
     required PlanSlot slot,
@@ -586,7 +730,7 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
                           ),
                         ),
                         _StepperControl(
-                          valueLabel: '${slotCfg.daysForVariant(variant.id)} d',
+                          valueLabel: _days(slotCfg.daysForVariant(variant.id)),
                           canDecrement: slotCfg.daysForVariant(variant.id) > 0,
                           canIncrement:
                               slotCfg.daysForVariant(variant.id) < _config.days,
@@ -654,7 +798,7 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
   }) {
     if (group.isFixed) {
       final opt = group.options.first;
-      return Container(
+      final box = Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
@@ -691,14 +835,28 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
           ],
         ),
       );
+      return Column(children: [box, ..._marketRows(opt, textSub)]);
     }
 
     final isOptional = group.min == 0;
     final activeDays = isOptional ? (groupCfg.days ?? 0) : vDays;
-    final chosenCount = groupCfg.optionIds.length;
-    final split = activeDays > 0 && chosenCount > 1
-        ? distributeDaysAcrossOptions(activeDays, chosenCount)
+    // Chosen options in plan order, each with its share of the group's days.
+    final chosen = [
+      for (final option in group.options)
+        if (groupCfg.optionIds.contains(option.id)) option.id,
+    ];
+    final days = activeDays > 0 && chosen.length > 1
+        ? groupOptionDays(group: group, config: groupCfg, groupDays: activeDays)
         : const <int>[];
+    void step(String optionId, int delta) => _stepOptionDays(
+      slot: slot,
+      variant: variant,
+      group: group,
+      groupCfg: groupCfg,
+      groupDays: activeDays,
+      optionId: optionId,
+      delta: delta,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -706,27 +864,14 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
         Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    group.label.toUpperCase(),
-                    style: GemaTextStyles.caption.copyWith(color: textSub),
-                  ),
-                  if (split.isNotEmpty)
-                    Text(
-                      'Rodízio: ${split.join(' + ')} dias',
-                      style: GemaTextStyles.micro.copyWith(
-                        color: primary,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                ],
+              child: Text(
+                group.label.toUpperCase(),
+                style: GemaTextStyles.caption.copyWith(color: textSub),
               ),
             ),
             if (isOptional)
               _StepperControl(
-                valueLabel: '$activeDays/$vDays d',
+                valueLabel: '$activeDays de ${_days(vDays)}',
                 canDecrement: activeDays > 0,
                 canIncrement: activeDays < vDays,
                 decrementTooltip: 'Menos dias de ${group.label}',
@@ -750,29 +895,49 @@ class _ShoppingConfigSheetState extends ConsumerState<ShoppingConfigSheet> {
           ],
         ),
         const SizedBox(height: 6),
-        Column(
-          children: [
-            for (final option in group.options)
-              _RotationOptionRow(
-                label: option.label,
-                measure: option.measure,
-                selected: groupCfg.optionIds.contains(option.id),
+        for (final option in group.options) ...[
+          _RotationOptionRow(
+            label: option.label,
+            measure: option.measure,
+            selected: groupCfg.optionIds.contains(option.id),
+            text: text,
+            textSub: textSub,
+            primary: primary,
+            onTap: () => _toggleGroupOption(
+              slot: slot,
+              variant: variant,
+              group: group,
+              optionId: option.id,
+            ),
+          ),
+          if (days.isNotEmpty && chosen.contains(option.id))
+            Align(
+              alignment: Alignment.centerRight,
+              child: _StepperControl(
+                valueLabel: _days(days[chosen.indexOf(option.id)]),
+                canDecrement: days[chosen.indexOf(option.id)] > 1,
+                // Another option must have a day to give.
+                canIncrement: Iterable<int>.generate(
+                  days.length,
+                ).any((i) => i != chosen.indexOf(option.id) && days[i] > 1),
+                decrementTooltip: 'Menos dias de ${option.label}',
+                incrementTooltip: 'Mais dias de ${option.label}',
+                onDecrement: () => step(option.id, -1),
+                onIncrement: () => step(option.id, 1),
+                primary: primary,
                 text: text,
                 textSub: textSub,
-                primary: primary,
-                onTap: () => _toggleGroupOption(
-                  slot: slot,
-                  variant: variant,
-                  group: group,
-                  optionId: option.id,
-                ),
               ),
-          ],
-        ),
+            ),
+          if (groupCfg.optionIds.contains(option.id))
+            ..._marketRows(option, textSub),
+        ],
       ],
     );
   }
 }
+
+String _days(int n) => n == 1 ? '1 dia' : '$n dias';
 
 class _StepperControl extends StatelessWidget {
   const _StepperControl({
@@ -811,7 +976,6 @@ class _StepperControl extends StatelessWidget {
             Icons.remove_circle_outline,
             color: canDecrement ? primary : textSub.withValues(alpha: 0.4),
           ),
-          visualDensity: VisualDensity.compact,
         ),
         ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 64),
@@ -828,7 +992,6 @@ class _StepperControl extends StatelessWidget {
             Icons.add_circle_outline,
             color: canIncrement ? primary : textSub.withValues(alpha: 0.4),
           ),
-          visualDensity: VisualDensity.compact,
         ),
       ],
     );
@@ -877,11 +1040,14 @@ class _RotationOptionRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                measure,
-                style: GemaTextStyles.caption.copyWith(
-                  color: textSub,
-                  letterSpacing: 0,
+              Flexible(
+                child: Text(
+                  measure,
+                  textAlign: TextAlign.end,
+                  style: GemaTextStyles.caption.copyWith(
+                    color: textSub,
+                    letterSpacing: 0,
+                  ),
                 ),
               ),
             ],

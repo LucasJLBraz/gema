@@ -7,6 +7,7 @@ import '../../../core/db/database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../meals/models/meal.dart';
 import '../../meals/providers/meal_provider.dart';
+import '../../meals/widgets/quick_add_sheet.dart';
 import '../models/product.dart';
 import '../services/open_food_facts_service.dart';
 
@@ -34,7 +35,9 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
 
   bool _scanning = true;
   bool _loading = false;
-  String? _error;
+
+  /// Set when the last lookup failed: `true` for no connection.
+  bool? _offline;
   _ProductInfo? _found;
 
   @override
@@ -51,7 +54,7 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
     setState(() {
       _scanning = false;
       _loading = true;
-      _error = null;
+      _offline = null;
       _found = null;
     });
     await _scanner.stop();
@@ -59,6 +62,7 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
     // Check local cache first
     final cached = await isar.products.getByBarcode(raw);
 
+    if (!mounted) return;
     if (cached != null) {
       setState(() {
         _loading = false;
@@ -68,11 +72,18 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
     }
 
     // Network lookup
-    final result = await _offService.lookup(raw);
+    OpenFoodFactsResult? result;
+    var offline = false;
+    try {
+      result = await _offService.lookup(raw);
+    } on OpenFoodFactsUnavailable {
+      offline = true;
+    }
+    if (!mounted) return;
     if (result == null) {
       setState(() {
         _loading = false;
-        _error = 'Produto não encontrado.\nTente digitar manualmente.';
+        _offline = offline;
       });
       return;
     }
@@ -88,26 +99,37 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
       ..fat100g = result.fat100g
       ..lastScannedAt = DateTime.now();
     await isar.writeTxn(() => isar.products.put(product));
+    if (!mounted) return;
 
     setState(() {
       _loading = false;
-      _found = _ProductInfo(
-        name: result.name,
-        brand: result.brand,
-        kcal100g: result.kcal100g,
-        protein100g: result.protein100g,
-        carb100g: result.carb100g,
-        fat100g: result.fat100g,
-        barcode: raw,
-      );
+      _found = _ProductInfo.fromProduct(product);
     });
+  }
+
+  Future<void> _typeCalories() async {
+    final saved = await showQuickAddSheet(
+      context,
+      eatenAt: widget.eatenAt,
+      planRef: widget.planRef,
+      planSlotId: widget.planSlotId,
+    );
+    if (saved == true && mounted) _close();
+  }
+
+  void _close() {
+    if (widget.returnTo != null) {
+      context.go(widget.returnTo!);
+    } else {
+      Navigator.of(context).pop(true);
+    }
   }
 
   void _reset() {
     setState(() {
       _scanning = true;
       _loading = false;
-      _error = null;
+      _offline = null;
       _found = null;
     });
     _scanner.start();
@@ -141,31 +163,11 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
                 child: CircularProgressIndicator(color: Colors.white),
               ),
             ),
-          if (_error != null)
-            _BottomSheet(
-              surface: surface,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.search_off, size: 40, color: Colors.grey[400]),
-                  const SizedBox(height: 12),
-                  Text(
-                    _error!,
-                    textAlign: TextAlign.center,
-                    style: GemaTextStyles.body.copyWith(
-                      color: isDark
-                          ? GemaColors.darkText
-                          : GemaColors.lightText,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: _reset,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Tentar novamente'),
-                  ),
-                ],
-              ),
+          if (_offline != null)
+            BarcodeLookupError(
+              offline: _offline!,
+              onRetry: _reset,
+              onType: _typeCalories,
             ),
           if (_found != null)
             _BottomSheet(
@@ -205,13 +207,70 @@ class _BarcodeScreenState extends ConsumerState<BarcodeScreen> {
           planFollowed: widget.planSlotId != null ? false : null,
         );
 
-    if (context.mounted) {
-      if (widget.returnTo != null) {
-        context.go(widget.returnTo!);
-      } else {
-        Navigator.of(context).pop(true);
-      }
-    }
+    if (mounted) _close();
+  }
+}
+
+/// Lookup failure with a way out: scan again or type the calories.
+class BarcodeLookupError extends StatelessWidget {
+  const BarcodeLookupError({
+    super.key,
+    required this.offline,
+    required this.onRetry,
+    required this.onType,
+  });
+
+  final bool offline;
+  final VoidCallback onRetry;
+  final VoidCallback onType;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? GemaColors.darkSurface : GemaColors.lightSurface;
+    final text = isDark ? GemaColors.darkText : GemaColors.lightText;
+    final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
+
+    return _BottomSheet(
+      surface: surface,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Icon(
+            offline ? Icons.cloud_off : Icons.search_off,
+            size: 40,
+            color: textSub,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            offline
+                ? 'Sem conexão.\nNão foi possível consultar o produto.'
+                : 'Produto não encontrado.',
+            textAlign: TextAlign.center,
+            style: GemaTextStyles.body.copyWith(color: text),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: onType,
+            icon: const Icon(Icons.bolt_outlined),
+            label: const Text('Digitar calorias'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Tentar novamente'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -3,13 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/notifications/notification_service.dart';
+import '../../core/time/current_day_provider.dart';
 import '../gamification/providers/xp_provider.dart';
 import '../goals/providers/goal_provider.dart';
 import '../meals/models/meal.dart';
 import '../meals/providers/meal_provider.dart';
 import '../meals/screens/describe_meal_sheet.dart';
 import '../meals/widgets/quick_add_sheet.dart';
+import '../reminders/logic/reminder_scheduler_logic.dart';
+import '../reminders/models/reminder_settings.dart';
+import '../reminders/providers/reminder_provider.dart';
 import '../water/providers/water_provider.dart';
+import '../water/widgets/water_amount_dialog.dart';
 import '../weight/widgets/morning_weight_card.dart';
 import 'widgets/calorie_ring.dart';
 import 'widgets/macro_bars.dart';
@@ -17,11 +23,78 @@ import 'widgets/meal_list_tile.dart';
 import 'widgets/next_meal_plan_card.dart';
 import 'widgets/water_strip.dart';
 
-class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key});
+class HomeScreen extends ConsumerStatefulWidget {
+  const HomeScreen({super.key, this.drank, this.drankOn});
+
+  /// Amount of a "Bebi" notification action, in ml, to record once.
+  final String? drank;
+
+  /// Day (`yyyy-MM-dd`) of that notification; another day records nothing.
+  final String? drankOn;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _recordDrinkFromRoute();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.drank != oldWidget.drank ||
+        widget.drankOn != oldWidget.drankOn) {
+      _recordDrinkFromRoute();
+    }
+  }
+
+  /// Runs on a new query only, so rebuilds never record twice.
+  void _recordDrinkFromRoute() {
+    final drank = widget.drank;
+    final drankOn = widget.drankOn;
+    if (drank == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      // Drops the query so the same notification route can record again later.
+      GoRouter.maybeOf(context)?.go('/home');
+      final ml = int.tryParse(drank);
+      if (ml == null || !isValidDrankMl(ml)) return;
+      if (drankOn != isoDay(ref.read(clockProvider)())) return;
+
+      final messenger = ScaffoldMessenger.of(context);
+      final container = ProviderScope.containerOf(context, listen: false);
+      await ref.read(todayWaterMlProvider.notifier).add(ml);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('${formatMlPtBr(ml)} de água registrados.'),
+            duration: const Duration(seconds: 6),
+            persist: false,
+            action: SnackBarAction(
+              label: 'Desfazer',
+              onPressed: () =>
+                  container.read(todayWaterMlProvider.notifier).remove(ml),
+            ),
+          ),
+        );
+    });
+  }
+
+  Future<void> _editBottle(int? current) async {
+    final ml = await showBottleSizeDialog(context, current);
+    if (ml == null || !mounted) return;
+    await ref
+        .read(reminderSettingsNotifierProvider.notifier)
+        .setWaterBottleMl(ml);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
     final onPrimary = isDark ? const Color(0xFF2A1800) : Colors.white;
@@ -36,6 +109,7 @@ class HomeScreen extends ConsumerWidget {
     final mealsAsync = ref.watch(todayMealsProvider);
     final waterAsync = ref.watch(todayWaterMlProvider);
     final xpLevelAsync = ref.watch(xpLevelProvider);
+    final waterSetting = ref.watch(waterReminderSettingProvider).valueOrNull;
 
     final goal = goalAsync.valueOrNull;
     final meals = mealsAsync.valueOrNull ?? [];
@@ -227,7 +301,10 @@ class HomeScreen extends ConsumerWidget {
                     // Water strip
                     WaterStrip(
                       currentMl: waterMl,
-                      goalMl: 2500,
+                      goalMl:
+                          waterSetting?.dailyGoalMl ?? defaultWaterDailyGoalMl,
+                      bottleMl: waterSetting?.bottleMl,
+                      onEditBottle: () => _editBottle(waterSetting?.bottleMl),
                       isDark: isDark,
                       onAdd: (ml) =>
                           ref.read(todayWaterMlProvider.notifier).add(ml),

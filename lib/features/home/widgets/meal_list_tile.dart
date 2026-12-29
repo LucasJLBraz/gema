@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../meals/logic/meal_time.dart';
 import '../../meals/models/meal.dart';
 import '../../meals/providers/meal_provider.dart';
 import '../../meals/widgets/meal_detail_sheet.dart';
@@ -148,7 +149,19 @@ class _TileContent extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text(_emoji(), style: const TextStyle(fontSize: 26)),
+            child: Column(
+              children: [
+                Text(_emoji(), style: const TextStyle(fontSize: 26)),
+                const SizedBox(height: 2),
+                Text(
+                  formatMealTime(meal.capturedAt),
+                  style: GemaTextStyles.dataMono.copyWith(
+                    color: textSub,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -168,7 +181,7 @@ class _TileContent extends StatelessWidget {
                           color: text,
                           fontWeight: FontWeight.w700,
                         ),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -207,17 +220,18 @@ class _TileContent extends StatelessWidget {
                 // Line 3: range chip + macro pills (done AI meals only)
                 if (isDone) ...[
                   const SizedBox(height: 4),
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (showRange) ...[
+                      if (showRange)
                         _RangeChip(
                           min: meal.kcalMin,
                           max: meal.kcalMax,
                           bgColor: primaryCont,
                           fgColor: onPrimCont,
                         ),
-                        const SizedBox(width: 6),
-                      ],
                       if (meal.proteinPoint > 0)
                         _MacroPill(
                           '${meal.proteinPoint}g P',
@@ -226,8 +240,7 @@ class _TileContent extends StatelessWidget {
                               : GemaColors.chartProteinLight,
                           textDis,
                         ),
-                      if (meal.carbPoint > 0) ...[
-                        const SizedBox(width: 6),
+                      if (meal.carbPoint > 0)
                         _MacroPill(
                           '${meal.carbPoint}g C',
                           isDark
@@ -235,9 +248,7 @@ class _TileContent extends StatelessWidget {
                               : GemaColors.chartCarbsLight,
                           textDis,
                         ),
-                      ],
-                      if (meal.fatPoint > 0) ...[
-                        const SizedBox(width: 6),
+                      if (meal.fatPoint > 0)
                         _MacroPill(
                           '${meal.fatPoint}g G',
                           isDark
@@ -245,7 +256,6 @@ class _TileContent extends StatelessWidget {
                               : GemaColors.chartFatLight,
                           textDis,
                         ),
-                      ],
                     ],
                   ),
                 ],

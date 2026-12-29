@@ -128,29 +128,33 @@ class _Bar extends StatelessWidget {
                 letterSpacing: 0,
               ),
             ),
-            RichText(
-              text: TextSpan(
-                children: [
-                  TextSpan(
-                    text: '${value}g',
-                    style: GemaTextStyles.label.copyWith(color: text),
-                  ),
-                  if (hasRange)
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text.rich(
+                textAlign: TextAlign.end,
+                TextSpan(
+                  children: [
                     TextSpan(
-                      text: ' ±${halfSpread}g',
+                      text: '${value}g',
+                      style: GemaTextStyles.label.copyWith(color: text),
+                    ),
+                    if (hasRange)
+                      TextSpan(
+                        text: ' ±${halfSpread}g',
+                        style: GemaTextStyles.micro.copyWith(
+                          color: textSub,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    TextSpan(
+                      text: ' / ${target}g',
                       style: GemaTextStyles.micro.copyWith(
                         color: textSub,
                         letterSpacing: 0,
                       ),
                     ),
-                  TextSpan(
-                    text: ' / ${target}g',
-                    style: GemaTextStyles.micro.copyWith(
-                      color: textSub,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

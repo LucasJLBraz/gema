@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/time/current_day_provider.dart';
+import '../logic/meal_time.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 
@@ -114,12 +116,21 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       imageQuality: 90,
     );
     if (xFile == null || !mounted) return;
-    await _handleCapturedPhoto(xFile.path);
+    // A time already chosen (plan slot, past day) wins over the photo's.
+    final now = ref.read(clockProvider)();
+    final photoTime = widget.eatenAt == null
+        ? await galleryPhotoMealTime(xFile.path, now)
+        : null;
+    if (!mounted) return;
+    await _handleCapturedPhoto(xFile.path, photoTime: photoTime);
   }
 
   // Shared by both the camera shutter and the gallery pick, so the two
   // paths always ask for context the same way.
-  Future<void> _handleCapturedPhoto(String sourcePath) async {
+  Future<void> _handleCapturedPhoto(
+    String sourcePath, {
+    DateTime? photoTime,
+  }) async {
     // Freeze the last-captured/picked photo in place of the live camera
     // preview so the user can see what they're describing.
     setState(() => _capturedPhotoPath = sourcePath);
@@ -127,14 +138,22 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => MealContextSheet(existingNote: _noteCtrl.text),
+      builder: (_) => MealContextSheet(
+        existingNote: _noteCtrl.text,
+        photoTime: photoTime == null
+            ? null
+            : photoTimeLabel(photoTime, ref.read(clockProvider)()),
+      ),
     );
     if (!mounted) return;
     if (note != null && note.isNotEmpty) _noteCtrl.text = note;
-    await _saveMealFromPath(sourcePath);
+    await _saveMealFromPath(sourcePath, photoTime: photoTime);
   }
 
-  Future<void> _saveMealFromPath(String sourcePath) async {
+  Future<void> _saveMealFromPath(
+    String sourcePath, {
+    DateTime? photoTime,
+  }) async {
     final dir = await getApplicationDocumentsDirectory();
     final destPath =
         '${dir.path}/meal_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -146,7 +165,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           source: MealSource.aiPhoto,
           photoPath: destPath,
           userNote: _noteCtrl.text,
-          capturedAt: widget.eatenAt,
+          capturedAt: widget.eatenAt ?? photoTime,
           planRef: widget.planRef,
           planSlotId: widget.planSlotId,
           planFollowed: widget.planSlotId != null ? false : null,
@@ -324,8 +343,15 @@ class _CircleBtn extends StatelessWidget {
 }
 
 class MealContextSheet extends StatefulWidget {
-  const MealContextSheet({super.key, required this.existingNote});
+  const MealContextSheet({
+    super.key,
+    required this.existingNote,
+    this.photoTime,
+  });
   final String existingNote;
+
+  /// Where the meal time came from, when a gallery photo set it.
+  final String? photoTime;
 
   @override
   State<MealContextSheet> createState() => _MealContextSheetState();
@@ -384,104 +410,118 @@ class _MealContextSheetState extends State<MealContextSheet> {
         color: GemaColors.darkSurface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: GemaColors.darkOutline,
-                borderRadius: BorderRadius.circular(2),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: GemaColors.darkOutline,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Adicionar contexto',
-            style: GemaTextStyles.title.copyWith(color: GemaColors.darkText),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Descreva a refeição para melhorar a estimativa (opcional)',
-            style: GemaTextStyles.body.copyWith(color: GemaColors.darkTextSub),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            // No autofocus: skipping is one tap and the photo stays visible.
-            controller: _ctrl,
-            maxLines: 3,
-            style: GemaTextStyles.body.copyWith(color: GemaColors.darkText),
-            decoration: InputDecoration(
-              hintText: 'Ex.: frango grelhado com arroz, porção média',
-              hintStyle: GemaTextStyles.body.copyWith(
-                color: GemaColors.darkTextDis,
-              ),
-              filled: true,
-              fillColor: GemaColors.darkSurfaceVar,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-              suffixIcon: _sttAvailable
-                  ? IconButton(
-                      icon: Icon(
-                        _listening ? Icons.mic : Icons.mic_none,
-                        color: _listening
-                            ? GemaColors.darkError
-                            : GemaColors.darkTextSub,
-                      ),
-                      onPressed: _toggleListening,
-                    )
-                  : null,
+            const SizedBox(height: 16),
+            Text(
+              'Adicionar contexto',
+              style: GemaTextStyles.title.copyWith(color: GemaColors.darkText),
             ),
-          ),
-          if (_listening) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
+            Text(
+              'Descreva a refeição para melhorar a estimativa (opcional)',
+              style: GemaTextStyles.body.copyWith(
+                color: GemaColors.darkTextSub,
+              ),
+            ),
+            if (widget.photoTime != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                widget.photoTime!,
+                style: GemaTextStyles.dataMono.copyWith(
+                  color: GemaColors.darkText,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              // No autofocus: skipping is one tap and the photo stays visible.
+              controller: _ctrl,
+              maxLines: 3,
+              style: GemaTextStyles.body.copyWith(color: GemaColors.darkText),
+              decoration: InputDecoration(
+                hintText: 'Ex.: frango grelhado com arroz, porção média',
+                hintStyle: GemaTextStyles.body.copyWith(
+                  color: GemaColors.darkTextDis,
+                ),
+                filled: true,
+                fillColor: GemaColors.darkSurfaceVar,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                suffixIcon: _sttAvailable
+                    ? IconButton(
+                        icon: Icon(
+                          _listening ? Icons.mic : Icons.mic_none,
+                          color: _listening
+                              ? GemaColors.darkError
+                              : GemaColors.darkTextSub,
+                        ),
+                        onPressed: _toggleListening,
+                      )
+                    : null,
+              ),
+            ),
+            if (_listening) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.mic, color: GemaColors.darkError, size: 14),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Ouvindo… toque no mic para parar',
+                    style: GemaTextStyles.label.copyWith(
+                      color: GemaColors.darkTextSub,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 16),
             Row(
               children: [
-                const Icon(Icons.mic, color: GemaColors.darkError, size: 14),
-                const SizedBox(width: 6),
-                Text(
-                  'Ouvindo… toque no mic para parar',
-                  style: GemaTextStyles.label.copyWith(
-                    color: GemaColors.darkTextSub,
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: GemaColors.darkText,
+                      side: const BorderSide(color: GemaColors.darkOutline),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Pular'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(_ctrl.text),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: GemaColors.darkPrimary,
+                      foregroundColor: GemaColors.darkOnPrimary,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Adicionar'),
                   ),
                 ),
               ],
             ),
           ],
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: GemaColors.darkText,
-                    side: const BorderSide(color: GemaColors.darkOutline),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text('Pular'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => Navigator.of(context).pop(_ctrl.text),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: GemaColors.darkPrimary,
-                    foregroundColor: GemaColors.darkOnPrimary,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text('Adicionar'),
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

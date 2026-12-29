@@ -437,4 +437,49 @@ void main() {
       },
     );
   });
+
+  group('applySlotTimes', () {
+    test('returns the same plan when there is nothing to apply', () {
+      final plan = _loadFixtureDoc();
+      expect(identical(applySlotTimes(plan, const {}), plan), isTrue);
+      expect(
+        identical(applySlotTimes(plan, const {'nope': 600}), plan),
+        isTrue,
+      );
+      expect(
+        identical(applySlotTimes(plan, const {'cafe': 480}), plan),
+        isTrue,
+      );
+    });
+
+    test('swaps time and timeMinutes and keeps everything else', () {
+      final plan = _loadFixtureDoc();
+      final result = applySlotTimes(plan, const {'cafe': 9 * 60 + 5});
+      final cafe = result.slotById('cafe')!;
+      expect(cafe.time, '09:05');
+      expect(cafe.timeMinutes, 545);
+      expect(cafe.hour, 9);
+      expect(cafe.minute, 5);
+      expect(cafe.variants, same(plan.slotById('cafe')!.variants));
+      expect(result.ref, plan.ref);
+      expect(result.foods, same(plan.foods));
+      // The original document stays intact.
+      expect(plan.slotById('cafe')!.time, '08:00');
+    });
+
+    test('reorders by time and keeps equal times in plan order', () {
+      final plan = _loadFixtureDoc();
+      final moved = applySlotTimes(plan, const {'cafe': 19 * 60});
+      expect(moved.slots.map((s) => s.id), ['jantar', 'cafe']);
+
+      final tied = applySlotTimes(plan, const {'cafe': 18 * 60});
+      expect(tied.slots.map((s) => s.id), ['cafe', 'jantar']);
+    });
+
+    test('ignores minutes outside the day', () {
+      final plan = _loadFixtureDoc();
+      final result = applySlotTimes(plan, const {'cafe': -1, 'jantar': 1440});
+      expect(identical(result, plan), isTrue);
+    });
+  });
 }

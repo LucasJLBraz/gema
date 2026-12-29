@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:gema/core/db/database.dart' as db;
+import 'package:gema/core/time/current_day_provider.dart';
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/providers/meal_provider.dart';
 
@@ -161,4 +162,148 @@ void main() {
       expect(duplicated.photoPath, isNull);
     },
   );
+
+  group('updateCapturedAt', () {
+    final now = DateTime(2026, 12, 28, 14, 30);
+
+    ProviderContainer containerAt(DateTime clock) {
+      final container = ProviderContainer(
+        overrides: [clockProvider.overrideWithValue(() => clock)],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('sets the time and leaves every other field alone', () async {
+      final container = containerAt(now);
+      final notifier = container.read(mealQueueNotifierProvider.notifier);
+      final id = await notifier.createMeal(
+        source: MealSource.quickAdd,
+        userNote: 'arroz',
+        kcalPoint: 300,
+        capturedAt: DateTime(2026, 12, 28, 9),
+      );
+
+      final ok = await notifier.updateCapturedAt(
+        id,
+        DateTime(2026, 12, 28, 13, 5),
+      );
+
+      final stored = (await db.isar.meals.get(id))!;
+      expect(ok, isTrue);
+      expect(stored.capturedAt, DateTime(2026, 12, 28, 13, 5));
+      expect(stored.userNote, 'arroz');
+      expect(stored.kcalPoint, 300);
+    });
+
+    test('rejects a future time and keeps the stored one', () async {
+      final container = containerAt(now);
+      final notifier = container.read(mealQueueNotifierProvider.notifier);
+      final id = await notifier.createMeal(
+        source: MealSource.manual,
+        capturedAt: DateTime(2026, 12, 28, 9),
+      );
+
+      final ok = await notifier.updateCapturedAt(
+        id,
+        now.add(const Duration(minutes: 1)),
+      );
+
+      expect(ok, isFalse);
+      expect(
+        (await db.isar.meals.get(id))!.capturedAt,
+        DateTime(2026, 12, 28, 9),
+      );
+    });
+
+    test('a missing meal returns false and creates nothing', () async {
+      final container = containerAt(now);
+      final notifier = container.read(mealQueueNotifierProvider.notifier);
+
+      expect(
+        await notifier.updateCapturedAt(999, DateTime(2026, 12, 1)),
+        false,
+      );
+      expect(await db.isar.meals.count(), 0);
+    });
+
+    test(
+      'does not write back a copy loaded before a concurrent change',
+      () async {
+        final container = containerAt(now);
+        final notifier = container.read(mealQueueNotifierProvider.notifier);
+        final id = await notifier.createMeal(
+          source: MealSource.aiPhoto,
+          photoPath: '/tmp/x.jpg',
+          capturedAt: DateTime(2026, 12, 28, 9),
+        );
+        // The queue finishes the estimate while the user edits the time.
+        final queued = (await db.isar.meals.get(id))!;
+        await db.isar.writeTxn(() async {
+          queued
+            ..status = MealStatus.done
+            ..kcalPoint = 640
+            ..userNote = 'frango com arroz';
+          await db.isar.meals.put(queued);
+        });
+
+        await notifier.updateCapturedAt(id, DateTime(2026, 12, 28, 12, 15));
+
+        final stored = (await db.isar.meals.get(id))!;
+        expect(stored.capturedAt, DateTime(2026, 12, 28, 12, 15));
+        expect(stored.status, MealStatus.done);
+        expect(stored.kcalPoint, 640);
+        expect(stored.userNote, 'frango com arroz');
+      },
+    );
+
+    test('changing the day moves the meal between day lists', () async {
+      final container = containerAt(now);
+      final notifier = container.read(mealQueueNotifierProvider.notifier);
+      final today = DateTime(2026, 12, 28);
+      final yesterday = DateTime(2026, 12, 27);
+      final id = await notifier.createMeal(
+        source: MealSource.manual,
+        capturedAt: DateTime(2026, 12, 28, 9),
+      );
+      expect(
+        (await container.read(mealsForDayProvider(today).future)).length,
+        1,
+      );
+
+      await notifier.updateCapturedAt(id, DateTime(2026, 12, 27, 21, 40));
+
+      final fresh = containerAt(now);
+      expect(await fresh.read(mealsForDayProvider(today).future), isEmpty);
+      final moved = await fresh.read(mealsForDayProvider(yesterday).future);
+      expect(moved.map((m) => m.id), [id]);
+    });
+  });
+
+  test('a day lists meals by time of day, ties by creation', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(mealQueueNotifierProvider.notifier);
+    final day = DateTime(2026, 12, 28);
+    final dinner = await notifier.createMeal(
+      source: MealSource.manual,
+      capturedAt: DateTime(2026, 12, 28, 20, 10),
+    );
+    final lunchA = await notifier.createMeal(
+      source: MealSource.manual,
+      capturedAt: DateTime(2026, 12, 28, 13, 5),
+    );
+    final breakfast = await notifier.createMeal(
+      source: MealSource.manual,
+      capturedAt: DateTime(2026, 12, 28, 7, 30),
+    );
+    final lunchB = await notifier.createMeal(
+      source: MealSource.manual,
+      capturedAt: DateTime(2026, 12, 28, 13, 5),
+    );
+
+    final listed = await container.read(mealsForDayProvider(day).future);
+
+    expect(listed.map((m) => m.id), [breakfast, lunchA, lunchB, dinner]);
+  });
 }

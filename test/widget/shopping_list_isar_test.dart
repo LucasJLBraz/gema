@@ -104,6 +104,17 @@ void main() {
       );
       expect(tempIdx, greaterThanOrEqualTo(0));
 
+      // Removing the first item and undoing gives back the same list.
+      final first = afterAdds.items.first;
+      await notifier.toggleItem(0);
+      final checked = (await db.isar.shoppingLists.get(firstList.id))!.items[0];
+      await notifier.removeItem(0);
+      await notifier.restoreItem(0, checked);
+      final restored = (await db.isar.shoppingLists.get(firstList.id))!.items;
+      expect(restored, hasLength(6));
+      expect((restored[0].name, restored[0].checked), (first.name, true));
+      await notifier.toggleItem(0);
+
       await notifier.removeItem(tempIdx);
 
       final afterRemove = (await db.isar.shoppingLists.get(firstList.id))!;
@@ -152,4 +163,35 @@ void main() {
       expect(newPao.checked, isFalse);
     },
   );
+
+  test('updateMarketChoice persists the new products and config', () async {
+    final fixedNow = DateTime(2026, 12, 28, 10, 0);
+    final container = ProviderContainer(
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    addTearDown(container.dispose);
+
+    final doc = _loadSampleDoc();
+    final config = buildDefaultShoppingConfig(plan: doc, now: fixedNow);
+    final notifier = container.read(shoppingListNotifierProvider.notifier);
+    final saved = await notifier.generateAndSave(plan: doc, config: config);
+    final paoIndex = saved.items.indexWhere((i) => i.foodId == 'pao');
+    await notifier.toggleItem(paoIndex, listId: saved.id);
+
+    await notifier.updateMarketChoice(
+      plan: doc,
+      foodId: 'salada',
+      productIds: ['rucula'],
+      listId: saved.id,
+    );
+
+    final reloaded = (await db.isar.shoppingLists.get(saved.id))!;
+    final ids = reloaded.items.map((i) => i.foodId);
+    expect(ids, contains('market:rucula'));
+    expect(ids, isNot(contains('market:alface')));
+    expect(reloaded.items.firstWhere((i) => i.foodId == 'pao').checked, isTrue);
+    expect(shoppingConfigForList(plan: doc, list: reloaded)!.marketChoices, {
+      'salada': ['rucula'],
+    });
+  });
 }

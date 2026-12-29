@@ -87,6 +87,30 @@ Future<GeminiResult> callGemini({
   int retryCount = 0,
   http.Client? client,
 }) async {
+  final (parsed, text) = await callGeminiJson(
+    systemPrompt: systemPrompt,
+    responseSchema: responseSchema,
+    model: model,
+    apiKey: apiKey,
+    photoPath: photoPath,
+    userNote: userNote,
+    retryCount: retryCount,
+    client: client,
+  );
+  return _parseResult(parsed, text);
+}
+
+/// One structured-output call: returns the decoded object and its raw text.
+Future<(Map<String, dynamic>, String)> callGeminiJson({
+  required String systemPrompt,
+  required Map<String, dynamic> responseSchema,
+  required String model,
+  required String apiKey,
+  String? photoPath,
+  required String userNote,
+  int retryCount = 0,
+  http.Client? client,
+}) async {
   assert(
     photoPath != null || userNote.isNotEmpty,
     'callGemini requires at least a photo or a text description',
@@ -161,7 +185,7 @@ Future<GeminiResult> callGemini({
           as String;
   final parsed = jsonDecode(text) as Map<String, dynamic>;
 
-  return _parseResult(parsed, text);
+  return (parsed, text);
 }
 
 /// [apiKey] is loaded by the caller (see `api_key_storage.dart`) rather than

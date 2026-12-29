@@ -24,7 +24,7 @@ final latestShoppingListProvider =
 
 typedef LatestShoppingListRef = AutoDisposeStreamProviderRef<ShoppingList?>;
 String _$shoppingListNotifierHash() =>
-    r'36dbe73cf1c4160e921e662a4401e1fe9c35b316';
+    r'6b2f1b8398a45c5fd4a2d553c48d1e58218b8ca8';
 
 /// See also [ShoppingListNotifier].
 @ProviderFor(ShoppingListNotifier)

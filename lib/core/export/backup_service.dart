@@ -19,6 +19,7 @@ import '../../features/plan/models/shopping_list.dart';
 import '../../features/plan/providers/plan_provider.dart';
 import '../../features/plan/providers/shopping_list_provider.dart';
 import '../../features/products/models/product.dart';
+import '../../features/reminders/logic/reminder_scheduler_logic.dart';
 import '../../features/reminders/models/reminder_settings.dart';
 import '../../features/reminders/providers/reminder_provider.dart';
 import '../../features/summary/models/daily_summary.dart';
@@ -191,6 +192,7 @@ void _invalidateAll(void Function(ProviderOrFamily provider) invalidate) {
   invalidate(mealByIdProvider);
   invalidate(recurringMealSuggestionsProvider);
   invalidate(activePlanRecordProvider);
+  invalidate(activePlanBaseDocProvider);
   invalidate(activePlanDocProvider);
   invalidate(planHistoryProvider);
   invalidate(planHistoricalMealsProvider);
@@ -1069,6 +1071,8 @@ Map<String, dynamic> _planReminderSettingToMap(PlanReminderSetting s) => {
   'slotId': s.slotId,
   'enabled': s.enabled,
   'leadMinutes': s.leadMinutes,
+  'leadMinutesList': s.leadMinutesList,
+  'customTimeMinutes': s.customTimeMinutes,
 };
 
 Map<String, dynamic> _waterReminderSettingToMap(WaterReminderSetting s) => {
@@ -1080,6 +1084,11 @@ Map<String, dynamic> _waterReminderSettingToMap(WaterReminderSetting s) => {
   'endHour': s.endHour,
   'endMinute': s.endMinute,
   'dailyGoalMl': s.dailyGoalMl,
+  'beforeMeals': s.beforeMeals,
+  'mealLeadMinutes': s.mealLeadMinutes,
+  'mealMl': s.mealMl,
+  'wakeMinutes': s.wakeMinutes,
+  'bottleMl': s.bottleMl,
 };
 
 // ── Explicit per-collection parsers & validators ─────────────────────────────
@@ -1548,6 +1557,22 @@ PlanReminderSetting? _parsePlanReminderSetting(
       '${_fieldPath(path, 'leadMinutes')}: deve ser maior ou igual a 0.',
     );
   }
+  // Fields added after the first backups: absent in older files.
+  final leadMinutesList = _readOptionalIntList(
+    m,
+    'leadMinutesList',
+    path,
+    errors,
+    allowed: allowedPlanReminderLeadMinutes,
+  );
+  final customTimeMinutes = _readOptionalIntInRange(
+    m,
+    'customTimeMinutes',
+    path,
+    errors,
+    min: 0,
+    max: 24 * 60 - 1,
+  );
 
   if (errors.length > startErrors) return null;
 
@@ -1555,7 +1580,9 @@ PlanReminderSetting? _parsePlanReminderSetting(
     ..id = id!
     ..slotId = slotId!
     ..enabled = enabled!
-    ..leadMinutes = leadMinutes!;
+    ..leadMinutes = leadMinutes!
+    ..leadMinutesList = leadMinutesList
+    ..customTimeMinutes = customTimeMinutes;
 }
 
 WaterReminderSetting? _parseWaterReminderSetting(
@@ -1590,6 +1617,40 @@ WaterReminderSetting? _parseWaterReminderSetting(
   if (dailyGoalMl != null && dailyGoalMl <= 0) {
     errors.add('${_fieldPath(path, 'dailyGoalMl')}: deve ser maior que 0.');
   }
+  // Fields added after the first backups: absent in older files.
+  final beforeMeals = _readOptionalBool(m, 'beforeMeals', path, errors);
+  final mealLeadMinutes = _readOptionalIntInRange(
+    m,
+    'mealLeadMinutes',
+    path,
+    errors,
+    min: 1,
+    max: 180,
+  );
+  final mealMl = _readOptionalIntInRange(
+    m,
+    'mealMl',
+    path,
+    errors,
+    min: 1,
+    max: maxDrankMl,
+  );
+  final wakeMinutes = _readOptionalIntInRange(
+    m,
+    'wakeMinutes',
+    path,
+    errors,
+    min: 0,
+    max: 24 * 60 - 1,
+  );
+  final bottleMl = _readOptionalIntInRange(
+    m,
+    'bottleMl',
+    path,
+    errors,
+    min: minBottleMl,
+    max: maxBottleMl,
+  );
 
   if (errors.length > startErrors) return null;
 
@@ -1601,7 +1662,12 @@ WaterReminderSetting? _parseWaterReminderSetting(
     ..startMinute = startMinute!
     ..endHour = endHour!
     ..endMinute = endMinute!
-    ..dailyGoalMl = dailyGoalMl!;
+    ..dailyGoalMl = dailyGoalMl!
+    ..beforeMeals = beforeMeals ?? false
+    ..mealLeadMinutes = mealLeadMinutes
+    ..mealMl = mealMl
+    ..wakeMinutes = wakeMinutes
+    ..bottleMl = bottleMl;
 }
 
 // ── Field reader helpers ─────────────────────────────────────────────────────
@@ -1645,6 +1711,40 @@ int? _readOptionalInt(
     return null;
   }
   return v;
+}
+
+int? _readOptionalIntInRange(
+  Map<String, dynamic> m,
+  String key,
+  String path,
+  List<String> errors, {
+  required int min,
+  required int max,
+}) {
+  final v = _readOptionalInt(m, key, path, errors);
+  if (v != null && (v < min || v > max)) {
+    errors.add('${_fieldPath(path, key)}: deve estar entre $min e $max.');
+    return null;
+  }
+  return v;
+}
+
+List<int>? _readOptionalIntList(
+  Map<String, dynamic> m,
+  String key,
+  String path,
+  List<String> errors, {
+  required List<int> allowed,
+}) {
+  final v = m[key];
+  if (v == null) return null;
+  if (v is! List || v.any((e) => e is! int || !allowed.contains(e))) {
+    errors.add(
+      '${_fieldPath(path, key)}: deve ser uma lista com valores de $allowed ou nulo.',
+    );
+    return null;
+  }
+  return v.cast<int>().toList();
 }
 
 double? _readRequiredDouble(
@@ -1864,7 +1964,11 @@ PlanReminderSetting _clonePlanReminderSetting(PlanReminderSetting s) =>
       ..id = s.id
       ..slotId = s.slotId
       ..enabled = s.enabled
-      ..leadMinutes = s.leadMinutes;
+      ..leadMinutes = s.leadMinutes
+      ..leadMinutesList = s.leadMinutesList == null
+          ? null
+          : List<int>.of(s.leadMinutesList!)
+      ..customTimeMinutes = s.customTimeMinutes;
 
 WaterReminderSetting _cloneWaterReminderSetting(WaterReminderSetting s) =>
     WaterReminderSetting()
@@ -1875,4 +1979,9 @@ WaterReminderSetting _cloneWaterReminderSetting(WaterReminderSetting s) =>
       ..startMinute = s.startMinute
       ..endHour = s.endHour
       ..endMinute = s.endMinute
-      ..dailyGoalMl = s.dailyGoalMl;
+      ..dailyGoalMl = s.dailyGoalMl
+      ..beforeMeals = s.beforeMeals
+      ..mealLeadMinutes = s.mealLeadMinutes
+      ..mealMl = s.mealMl
+      ..wakeMinutes = s.wakeMinutes
+      ..bottleMl = s.bottleMl;

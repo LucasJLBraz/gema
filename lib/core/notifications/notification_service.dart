@@ -7,9 +7,8 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../features/meals/models/meal.dart';
+import '../../features/plan/logic/active_plan_loader.dart';
 import '../../features/plan/logic/plan_logic.dart';
-import '../../features/plan/logic/plan_parser.dart';
-import '../../features/plan/models/meal_plan.dart';
 import '../../features/reminders/logic/reminder_scheduler_logic.dart';
 import '../../features/reminders/models/reminder_settings.dart';
 import '../../features/water/models/water_log.dart';
@@ -38,7 +37,8 @@ void ensureTimeZonesInitialized() {
 }
 
 /// Validates whether a notification payload represents a supported in-app
-/// deep-link route (`/home`, `/plan`, or `/plan?slot=<id>`).
+/// deep-link route: `/home`, `/plan`, `/plan?slot=<id>`, or a drink record
+/// (`/home?drank=<ml>&on=<day>` and `/home?bottle=<ml>&on=<day>`).
 bool isValidNotificationRoute(String? payload) {
   if (payload == null || payload.isEmpty) return false;
   if (payload == '/home' || payload == '/plan') return true;
@@ -46,14 +46,38 @@ bool isValidNotificationRoute(String? payload) {
     final slotId = payload.substring('/plan?slot='.length);
     return slotId.isNotEmpty;
   }
+  if (payload.startsWith('/home?')) {
+    final uri = Uri.tryParse(payload);
+    if (uri == null || uri.path != '/home') return false;
+    final query = uri.queryParameters;
+    if (query.length != 2 || !_isoDayPattern.hasMatch(query['on'] ?? '')) {
+      return false;
+    }
+    final drank = int.tryParse(query['drank'] ?? '');
+    if (drank != null) return isValidDrankMl(drank);
+    final bottle = int.tryParse(query['bottle'] ?? '');
+    return bottle != null && isValidBottleMl(bottle);
+  }
   return false;
 }
 
+final _isoDayPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
 const _ateActionPrefix = 'ate:';
+const _drankActionPrefix = 'drank:';
+const _bottleActionPrefix = 'bottle:';
 
 /// Id of the "Comi" action on a meal reminder. It carries the local day because
 /// a notification can sit in the tray until the next morning.
 String ateActionId(DateTime day) => '$_ateActionPrefix${isoDay(day)}';
+
+/// Id of the "Bebi 300 ml" action on a water reminder (amount and local day).
+String drankActionId(int ml, DateTime day) =>
+    '$_drankActionPrefix$ml:${isoDay(day)}';
+
+/// Id of the "Bebi 1 garrafa" action on a water reminder (bottle size and day).
+String bottleActionId(int ml, DateTime day) =>
+    '$_bottleActionPrefix$ml:${isoDay(day)}';
 
 String isoDay(DateTime day) =>
     '${day.year.toString().padLeft(4, '0')}-'
@@ -61,14 +85,35 @@ String isoDay(DateTime day) =>
     '${day.day.toString().padLeft(2, '0')}';
 
 /// Route for a tapped notification: the reminder itself opens the meal, its
-/// "Comi" action also asks the plan screen to record it (`&ate=<day>`).
+/// "Comi" action also asks the plan screen to record it (`&ate=<day>`). A water
+/// reminder opens the home; its "Bebi" actions ask the home to record the
+/// amount (`/home?drank=<ml>&on=<day>`, or `bottle=` for the bottle).
 String? routeForNotificationTap(String? payload, String? actionId) {
-  if (payload == null ||
-      actionId == null ||
-      !actionId.startsWith(_ateActionPrefix)) {
+  if (payload == null) return null;
+  if (parseWaterPayload(payload) != null) {
+    return _waterTapRoute(actionId);
+  }
+  if (actionId == null || !actionId.startsWith(_ateActionPrefix)) {
     return payload;
   }
   return '$payload&ate=${actionId.substring(_ateActionPrefix.length)}';
+}
+
+String _waterTapRoute(String? actionId) {
+  if (actionId == null) return '/home';
+  final String param;
+  if (actionId.startsWith(_drankActionPrefix)) {
+    param = 'drank';
+  } else if (actionId.startsWith(_bottleActionPrefix)) {
+    param = 'bottle';
+  } else {
+    return '/home';
+  }
+  final parts = actionId.substring(actionId.indexOf(':') + 1).split(':');
+  final ml = parts.length == 2 ? int.tryParse(parts[0]) : null;
+  if (ml == null) return '/home';
+  final route = '/home?$param=$ml&on=${parts[1]}';
+  return isValidNotificationRoute(route) ? route : '/home';
 }
 
 /// Abstraction over the native notification plugin so scheduling, cancellation,
@@ -211,15 +256,7 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
           icon: '@mipmap/ic_launcher',
-          actions: [
-            if (payload != null && payload.startsWith('/plan?slot='))
-              AndroidNotificationAction(
-                ateActionId(scheduledUtc.toLocal()),
-                'Comi',
-                // Opens the app, so the record is visible and can be undone.
-                showsUserInterface: true,
-              ),
-          ],
+          actions: _actionsFor(payload, scheduledUtc.toLocal()),
         ),
       ),
       uiLocalNotificationDateInterpretation:
@@ -228,6 +265,36 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
       payload: payload,
     );
   }
+}
+
+/// Actions of a reminder, from its payload: "Comi" on meal reminders, "Bebi" on
+/// water reminders. They open the app, so the record is visible and can be
+/// undone.
+List<AndroidNotificationAction> _actionsFor(String? payload, DateTime day) {
+  if (payload != null && payload.startsWith('/plan?slot=')) {
+    return [
+      AndroidNotificationAction(
+        ateActionId(day),
+        'Comi',
+        showsUserInterface: true,
+      ),
+    ];
+  }
+  final water = parseWaterPayload(payload);
+  if (water == null) return const [];
+  return [
+    AndroidNotificationAction(
+      drankActionId(water.water, day),
+      'Bebi ${water.water} ml',
+      showsUserInterface: true,
+    ),
+    if (water.bottle != null && water.bottle != water.water)
+      AndroidNotificationAction(
+        bottleActionId(water.bottle!, day),
+        'Bebi 1 garrafa',
+        showsUserInterface: true,
+      ),
+  ];
 }
 
 class _RouteChangeNotifier extends ChangeNotifier {
@@ -317,6 +384,24 @@ class NotificationService {
     return completer.future;
   }
 
+  /// Plan slots with a meal recorded on the day of [now] (AI suggestions the
+  /// user has not confirmed do not count).
+  Future<Set<String>> _loggedSlotIdsOn(Isar db, DateTime now) async {
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final tomorrowStart = DateTime(now.year, now.month, now.day + 1);
+    final todayMeals = await db.meals
+        .filter()
+        .capturedAtBetween(todayStart, tomorrowStart, includeUpper: false)
+        .not()
+        .statusEqualTo(MealStatus.error)
+        .findAll();
+    return {
+      for (final meal in todayMeals)
+        if (meal.planSlotId != null && !isPlanSuggestion(meal))
+          meal.planSlotId!,
+    };
+  }
+
   /// Idempotently cancels all pending meal-plan reminders (`10000..10999`) and
   /// schedules the next [daysAhead] days from the current Isar state.
   Future<void> syncPlanReminders({
@@ -337,14 +422,7 @@ class NotificationService {
 
       final db = targetIsar ?? isar;
       if (!db.isOpen) return;
-      final activePlan = await db.mealPlans
-          .filter()
-          .isActiveEqualTo(true)
-          .findFirst();
-      if (activePlan == null) return;
-
-      final parsed = parsePlanJson(activePlan.sourceJson);
-      final plan = parsed.doc;
+      final plan = await loadActivePlanDoc(db);
       if (plan == null) return;
 
       final settings = await db.planReminderSettings.where().findAll();
@@ -363,24 +441,7 @@ class NotificationService {
 
       final leadMinutes = globalSetting?.leadMinutes ?? 0;
       final clockNow = now ?? _clock();
-      final todayStart = DateTime(clockNow.year, clockNow.month, clockNow.day);
-      final tomorrowStart = DateTime(
-        clockNow.year,
-        clockNow.month,
-        clockNow.day + 1,
-      );
-
-      final todayMeals = await db.meals
-          .filter()
-          .capturedAtBetween(todayStart, tomorrowStart, includeUpper: false)
-          .not()
-          .statusEqualTo(MealStatus.error)
-          .findAll();
-      final loggedSlotIdsToday = <String>{
-        for (final meal in todayMeals)
-          if (meal.planSlotId != null && !isPlanSuggestion(meal))
-            meal.planSlotId!,
-      };
+      final loggedSlotIdsToday = await _loggedSlotIdsOn(db, clockNow);
 
       final historicalMeals = await db.meals
           .filter()
@@ -408,6 +469,7 @@ class NotificationService {
         masterEnabled: masterEnabled,
         slotEnabled: slotEnabled,
         leadMinutes: leadMinutes,
+        leadMinutesList: globalSetting?.leadMinutesList,
         slotBodies: slotBodies,
         loggedSlotIdsToday: loggedSlotIdsToday,
         now: clockNow,
@@ -464,6 +526,10 @@ class NotificationService {
         todayWaterMl: todayWaterMl,
         now: clockNow,
         daysAhead: daysAhead,
+        plan: setting.beforeMeals ? await loadActivePlanDoc(db) : null,
+        loggedSlotIdsToday: setting.beforeMeals
+            ? await _loggedSlotIdsOn(db, clockNow)
+            : const {},
       );
 
       for (final reminder in reminders) {

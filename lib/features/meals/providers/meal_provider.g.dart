@@ -6,7 +6,7 @@ part of 'meal_provider.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$todayMealsHash() => r'667ac253b78cb8d794b53fcf5fc1ac9b25dd08ee';
+String _$todayMealsHash() => r'59a3ecbce5ca8460c8c7b22a5440d4a6d7026978';
 
 /// See also [todayMeals].
 @ProviderFor(todayMeals)
@@ -20,7 +20,7 @@ final todayMealsProvider = AutoDisposeStreamProvider<List<Meal>>.internal(
 );
 
 typedef TodayMealsRef = AutoDisposeStreamProviderRef<List<Meal>>;
-String _$mealsForDayHash() => r'0a4635e54b0f0fde907a711ce7ceaf970847849c';
+String _$mealsForDayHash() => r'49d77526bd028588be09962d260d9b08bf2cdd56';
 
 /// Copied from Dart SDK
 class _SystemHash {
@@ -296,7 +296,7 @@ class _MealByIdProviderElement extends AutoDisposeStreamProviderElement<Meal?>
   int get id => (origin as MealByIdProvider).id;
 }
 
-String _$mealQueueNotifierHash() => r'64684a5e0e97c7d077be6c42645f971bacfd945f';
+String _$mealQueueNotifierHash() => r'1da7125ba712a93ac41d4e4028a5cacc4b787578';
 
 /// See also [MealQueueNotifier].
 @ProviderFor(MealQueueNotifier)

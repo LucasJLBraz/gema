@@ -43,7 +43,7 @@ final waterReminderSettingProvider =
 typedef WaterReminderSettingRef
     = AutoDisposeStreamProviderRef<WaterReminderSetting>;
 String _$reminderSettingsNotifierHash() =>
-    r'bac8eca02aae732d9fa5aff7bb2e5524f99a14a5';
+    r'cc5be2a544bdbc65139b815ef0643a8514e4f953';
 
 /// See also [ReminderSettingsNotifier].
 @ProviderFor(ReminderSettingsNotifier)
