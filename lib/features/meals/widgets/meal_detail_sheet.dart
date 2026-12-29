@@ -13,6 +13,7 @@ import '../../plan/widgets/portion_input.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 import 'meal_time_row.dart';
+import 'plan_slot_chooser.dart';
 
 /// Shows a bottom sheet with full meal details. Returns true if meal was deleted.
 Future<bool?> showMealDetail(BuildContext context, Meal meal) {
@@ -75,6 +76,7 @@ class MealDetailSheet extends ConsumerWidget {
     }
 
     final edit = _editAction(context, ref);
+    final otherSlot = _otherSlotAction(context, ref);
 
     return DraggableScrollableSheet(
       initialChildSize: components.isEmpty && meal.photoPath == null
@@ -224,6 +226,17 @@ class MealDetailSheet extends ConsumerWidget {
                   ),
                   const SizedBox(height: 10),
                 ],
+                if (otherSlot != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: otherSlot,
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: const Text('Era outra refeição do plano'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 48),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
 
                 // Delete button
                 OutlinedButton.icon(
@@ -292,18 +305,51 @@ class MealDetailSheet extends ConsumerWidget {
     return () {
       final returnTo = router.state.uri.path;
       navigator.pop();
-      router.push(
-        Uri(
-          path: '/confirm',
-          queryParameters: {
-            'mealId': '${meal.id}',
-            'keep': '1',
-            'returnTo': returnTo,
-          },
-        ).toString(),
-      );
+      router.push(_reviewRoute(returnTo));
     };
   }
+
+  /// Moves a plan record to another slot, judging its photo again. Estimates
+  /// have the same action on the review screen.
+  VoidCallback? _otherSlotAction(BuildContext context, WidgetRef ref) {
+    final plan = ref.watch(activePlanDocProvider);
+    final router = GoRouter.maybeOf(context);
+    if (meal.source != MealSource.plan ||
+        !canJudgeAsPlanSlot(meal) ||
+        plan == null ||
+        router == null) {
+      return null;
+    }
+    final slots = [
+      for (final s in plan.slots)
+        if (s.id != meal.planSlotId) s,
+    ];
+    if (slots.isEmpty) return null;
+    return () async {
+      final navigator = Navigator.of(context);
+      final notifier = ref.read(mealQueueNotifierProvider.notifier);
+      final returnTo = router.state.uri.path;
+      final slot = await showPlanSlotChooser(context, slots);
+      if (slot == null) return;
+      final queued = await notifier.judgeAsPlanSlot(
+        meal.id,
+        planRef: plan.ref,
+        slotId: slot.id,
+      );
+      if (!queued || !context.mounted) return;
+      navigator.pop();
+      router.push(_reviewRoute(returnTo));
+    };
+  }
+
+  String _reviewRoute(String returnTo) => Uri(
+    path: '/confirm',
+    queryParameters: {
+      'mealId': '${meal.id}',
+      'keep': '1',
+      'returnTo': returnTo,
+    },
+  ).toString();
 
   void _showFullPhoto(BuildContext context, String path) {
     Navigator.of(context).push(

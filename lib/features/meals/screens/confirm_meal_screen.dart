@@ -13,6 +13,7 @@ import '../../plan/widgets/plan_slot_sheet.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 import '../widgets/meal_time_row.dart';
+import '../widgets/plan_slot_chooser.dart';
 import '../widgets/plan_suggestion_card.dart';
 
 /// Review screen for one meal. It never calls the AI: [QueueProcessor] owns
@@ -97,6 +98,18 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     if (saved == true && mounted) _leave();
   }
 
+  /// "It was this meal of the plan": judged again, only against that one.
+  Future<void> _chooseSlot(Meal meal, PlanDoc plan, List<PlanSlot> slots) =>
+      _guard(() async {
+        final slot = await showPlanSlotChooser(context, slots);
+        if (slot == null) return;
+        await _notifier.judgeAsPlanSlot(
+          meal.id,
+          planRef: plan.ref,
+          slotId: slot.id,
+        );
+      });
+
   /// Suggestion body and its confirm action, or `null` when the plan changed
   /// since the match (then the only sensible action left is estimating).
   ({Widget body, VoidCallback? onConfirm})? _buildSuggestion(Meal meal) {
@@ -112,10 +125,15 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     final slot = plan.slotById(meal.planSlotId ?? '');
     final variant = slot?.variantById(meal.planVariantId ?? '');
     if (slot == null || variant == null) return null;
+    final selection = decodePlanSelection(meal.planSelectionJson);
+    final otherSlots = [
+      for (final s in plan.slots)
+        if (s.id != slot.id) s,
+    ];
     final card = PlanSuggestionCard(
       slot: slot,
       variant: variant,
-      selection: decodePlanSelection(meal.planSelectionJson),
+      selection: selection,
       kcal: meal.kcalPoint,
       kcalMin: meal.kcalMin,
       kcalMax: meal.kcalMax,
@@ -139,13 +157,16 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
       onAdjust: _saving
           ? null
           : () => _adjustSuggestion(meal, plan, slot, variant),
+      onOtherSlot: _saving || otherSlots.isEmpty
+          ? null
+          : () => _chooseSlot(meal, plan, otherSlots),
       onReject: _saving
           ? null
           : () => _guard(() => _notifier.rejectPlanSuggestion(meal.id)),
     );
     return (
       body: card,
-      onConfirm: _saving
+      onConfirm: _saving || !hasPlanSelection(selection)
           ? null
           : () => _confirmSuggestion(meal, plan, slot, variant),
     );
@@ -181,6 +202,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     final failed = meal != null && meal.status == MealStatus.error;
     final suggested = meal != null && isPlanSuggestion(meal);
     final suggestion = suggested ? _buildSuggestion(meal) : null;
+    final plan = ref.watch(activePlanDocProvider);
 
     // Parse AI result from raw JSON (available after analysis completes)
     Map<String, dynamic>? aiJson;
@@ -501,6 +523,22 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                             ),
                           ],
                         ),
+                        if (plan != null && canJudgeAsPlanSlot(meal)) ...[
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
+                            onPressed: _saving
+                                ? null
+                                : () => _chooseSlot(meal, plan, plan.slots),
+                            icon: const Icon(
+                              Icons.restaurant_menu_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('É uma refeição do plano'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                            ),
+                          ),
+                        ],
                       ],
                     ],
                   ),

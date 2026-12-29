@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -218,6 +219,46 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     }
   }
 
+  /// The user said which plan slot this meal was: clears what was estimated and
+  /// queues it to be judged against that slot only. It comes back as a
+  /// suggestion to confirm. Returns false when there is nothing to judge, see
+  /// [canJudgeAsPlanSlot].
+  Future<bool> judgeAsPlanSlot(
+    int mealId, {
+    required String planRef,
+    required String slotId,
+  }) async {
+    final queued = await _requeueIf(mealId, canJudgeAsPlanSlot, (meal) async {
+      if (meal.source == MealSource.plan) {
+        // The note names the wrong slot's foods and would bias the analysis.
+        meal.userNote = PlanDetail.decode(meal.planDetailJson).note ?? '';
+      }
+      setExactTotals(meal, PlanTotals.zero);
+      meal
+        ..source = MealSource.aiPhoto
+        ..aiEmoji = null
+        ..aiRawJson = null
+        ..aiConfidence = null
+        ..userEditedKcal = false
+        ..planRef = planRef
+        ..planSlotId = slotId
+        ..planVariantId = null
+        ..planSelectionJson = null
+        ..planDetailJson = null
+        ..planRefining = null
+        ..planFollowed = null;
+      await meal.components.load();
+      await isar.mealComponents.deleteAll([
+        for (final c in meal.components) c.id,
+      ]);
+      await meal.components.reset();
+    });
+    if (queued) {
+      await ref.read(notificationServiceProvider).syncAllRemindersSafe();
+    }
+    return queued;
+  }
+
   /// Sends a failed meal back to the queue.
   Future<void> retryMeal(int mealId) async {
     await _requeueIf(mealId, (meal) => meal.status == MealStatus.error);
@@ -228,12 +269,12 @@ class MealQueueNotifier extends _$MealQueueNotifier {
   Future<bool> _requeueIf(
     int mealId,
     bool Function(Meal) allowed, [
-    void Function(Meal)? change,
+    FutureOr<void> Function(Meal)? change,
   ]) async {
     final requeued = await isar.writeTxn(() async {
       final meal = await isar.meals.get(mealId);
       if (meal == null || !allowed(meal)) return false;
-      change?.call(meal);
+      await change?.call(meal);
       meal
         ..status = MealStatus.queued
         ..retryCount = 0

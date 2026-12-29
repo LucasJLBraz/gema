@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../plan/logic/plan_logic.dart';
@@ -140,6 +141,20 @@ class _NextMealPlanCardState extends ConsumerState<NextMealPlanCard> {
                       icon: const Icon(Icons.check, size: 18),
                       label: const Text('Comi'),
                     ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    tooltip: 'Comi, avaliar pela foto',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    onPressed: _saving
+                        ? null
+                        : () => context.push(
+                            judgePhotoRoute(plan, slot, returnTo: '/home'),
+                          ),
+                    icon: const Icon(Icons.photo_camera_outlined, size: 22),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

@@ -191,6 +191,7 @@ void main() {
       expect(find.text('Café da manhã'), findsOneWidget);
       expect(find.text('~296 kcal'), findsOneWidget);
 
+      expect(find.byTooltip('Comi, avaliar pela foto'), findsOneWidget);
       await tester.tap(find.text('Comi'));
       await tester.pumpAndSettle();
 

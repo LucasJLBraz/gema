@@ -112,3 +112,12 @@ Origem: uso real do app e crítica do discovery de usabilidade da v1.2.0 (issue 
 
 - Anel de calorias aberto em volta da gema, escolhido pelo autor entre três conceitos. Fontes em `docs/brand/`. Ícone adaptativo com camada monocromática (temas do Android 13).
 - Notificações usam `ic_stat_gema`, próprio para a barra de status. Ele só é citado no Dart, por isso está em `res/raw/keep.xml`.
+
+## Foto no "Comi" e troca de refeição (2026-12-29, v1.8.0)
+
+Origem: uso real. Uma foto do lanche da tarde foi reconhecida como ceia, e não havia como dizer qual refeição era.
+
+- Refeição na fila com `planSlotId` e sem `planFollowed` = refeição escolhida pela pessoa. O reconhecimento pergunta só sobre ela, ignora o limiar e o horário, e sempre devolve uma sugestão para confirmar, mesmo sem reconhecer nada. Com foto, a segunda análise das porções sempre roda.
+- **Entradas:** câmera ao lado de "Comi" no Início, câmera no topo da folha da refeição, "É outra refeição" na sugestão, "É uma refeição do plano" na estimativa pronta e "Era outra refeição do plano" no registro com foto.
+- Corrigir um registro zera o total até a nova análise terminar. Se a verificação falhar, vira estimativa comum ligada àquele horário.
+- **Pendente:** testar com a API real. A causa da troca entre lanche e ceia não foi medida; falta a foto com os dois horários para calibrar o peso do horário.

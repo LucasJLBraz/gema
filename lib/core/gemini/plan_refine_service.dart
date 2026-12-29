@@ -22,7 +22,7 @@ String planRefineSystemPrompt(List<PlanRefineComponent> components) =>
 Você confere uma refeição já reconhecida como parte do plano alimentar da pessoa. A entrada é a foto e/ou a descrição da refeição.
 
 Componentes reconhecidos (id: alimento, porção planejada):
-${[for (final c in components) '- ${c.id}: ${c.names.join(', ')}, ${c.grams.round()} g'].join('\n')}
+${components.isEmpty ? '- nenhum' : [for (final c in components) '- ${c.id}: ${c.names.join(', ')}, ${c.grams.round()} g'].join('\n')}
 
 1. Em "portions", para cada id acima, estime em "grams" a massa que aparece na refeição. Use null se não der para estimar.
 2. Em "extras", liste somente os alimentos ou bebidas com calorias relevantes que não são nenhum dos componentes reconhecidos, com massa, energia (mínimo, máximo e ponto) e macros.

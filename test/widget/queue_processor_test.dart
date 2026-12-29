@@ -462,6 +462,106 @@ void main() {
     expect(planChecks, 0);
   });
 
+  group('slot chosen by the user', () {
+    Future<Meal> judged(int id) async {
+      expect(
+        await notifier.judgeAsPlanSlot(id, planRef: _plan.ref, slotId: 'cafe'),
+        isTrue,
+      );
+      return (await db.isar.meals.get(id))!;
+    }
+
+    test('an estimated meal is judged again as that slot', () async {
+      final id = await photoMeal();
+      final first = startQueue(
+        estimate: () async => const GeminiResult(
+          kcalMin: 400,
+          kcalMax: 500,
+          kcalPoint: 450,
+          proteinMin: 30,
+          proteinMax: 40,
+          proteinPoint: 35,
+          carbMin: 40,
+          carbMax: 50,
+          carbPoint: 45,
+          fatMin: 10,
+          fatMax: 15,
+          fatPoint: 12,
+          aiConfidence: 'high',
+          mealName: '',
+          mealSummary: '',
+          mealEmoji: '🍔',
+          assumptions: [],
+          scaleReferenceFound: false,
+          components: [
+            {'name': 'Pão', 'kcal_point': 450},
+          ],
+          rawJson: '{}',
+        ),
+      );
+      await waitFor(id, MealStatus.done);
+      await drain(first);
+      expect(await db.isar.mealComponents.count(), 1);
+
+      final meal = await judged(id);
+      expect(
+        (meal.status, meal.kcalPoint, meal.planSlotId, meal.planFollowed),
+        (MealStatus.queued, 0, 'cafe', null),
+      );
+      expect(await db.isar.mealComponents.count(), 0);
+
+      startQueue(recognize: () async => _breakfastMatch());
+      expect(isPlanSuggestion(await waitFor(id, MealStatus.provisional)), true);
+      expect((planChecks, estimates), (2, 1));
+    });
+
+    test('a plan record goes back to a suggestion, photo kept', () async {
+      final id = await notifier.logPlanMeal(
+        plan: _plan,
+        slotId: _plan.slots[1].id,
+        variantId: _plan.slots[1].variants.first.id,
+        selection: const {},
+        eatenAt: DateTime(2026, 12, 28, 8),
+      );
+      // Nothing to judge without a photo.
+      expect(
+        await notifier.judgeAsPlanSlot(id, planRef: 'x', slotId: 'cafe'),
+        isFalse,
+      );
+      await db.isar.writeTxn(() async {
+        final meal = (await db.isar.meals.get(id))!;
+        await db.isar.meals.put(meal..photoPath = 'missing.jpg');
+      });
+      final meal = await judged(id);
+      expect(
+        (meal.source, meal.userNote, meal.photoPath, meal.planSelectionJson),
+        (MealSource.aiPhoto, '', 'missing.jpg', null),
+      );
+    });
+
+    test('a failed check ends as an estimate outside the plan', () async {
+      final id = await photoMeal();
+      await db.isar.writeTxn(() async {
+        final meal = (await db.isar.meals.get(id))!;
+        await db.isar.meals.put(meal..planSlotId = 'cafe');
+      });
+      startQueue(recognize: () async => throw const GeminiApiException('404'));
+      final meal = await waitFor(id, MealStatus.done);
+      expect((meal.planSlotId, meal.planFollowed), ('cafe', false));
+    });
+
+    test('a timeout of the check is tried again', () async {
+      final id = await photoMeal();
+      await db.isar.writeTxn(() async {
+        final meal = (await db.isar.meals.get(id))!;
+        await db.isar.meals.put(meal..planSlotId = 'cafe');
+      });
+      startQueue(recognize: () async => throw TimeoutException('slow'));
+      await waitFor(id, MealStatus.done);
+      expect((planChecks, estimates), (3, 1));
+    });
+  });
+
   test('offline meals stay queued until the connection is back', () async {
     final id = await photoMeal();
     startQueue(
