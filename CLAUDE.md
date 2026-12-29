@@ -40,7 +40,9 @@ lib/
 
 ## Key architecture rules
 
-- **Meal status pipeline:** provisional → queued → processing → done | error. Never skip states; UI must reflect each transition.
+- **Meal status pipeline:** provisional → queued → processing → done | error. Never skip states; UI must reflect each transition. A plan match goes processing → provisional and waits for the user (`isPlanSuggestion`).
+- **`QueueProcessor` is the only caller of the AI.** Screens watch the meal's status in Isar and never call Gemini themselves. Being offline keeps a meal queued, it is not an error.
+- **Plan recognition:** with an active plan, `gemini-decision-2` (Decisions API) checks the meal against the plan before the generative estimate. It never records a plan meal without a user tap, and any failure falls back to the estimate. Tune with `tool/benchmark_plan_match.dart`.
 - **Offline queue (outbox pattern):** meals are logged locally first; Gemini calls happen asynchronously. "Quick Add" creates a provisional entry immediately.
 - **EMA weight smoothing** handles irregular weigh-ins — do not replace with a simple moving average. See §2.1 of the spec.
 - **OLS projection** must show a confidence band (e.g., "12–19 Sept"), not a single point estimate. See §2.2.

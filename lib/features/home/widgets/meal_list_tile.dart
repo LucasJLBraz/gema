@@ -2,17 +2,39 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../meals/models/meal.dart';
 import '../../meals/providers/meal_provider.dart';
 import '../../meals/widgets/meal_detail_sheet.dart';
+import '../../plan/logic/plan_logic.dart';
 
 class MealListTile extends ConsumerWidget {
   const MealListTile({super.key, required this.meal, required this.isDark});
 
   final Meal meal;
   final bool isDark;
+
+  /// Meals still waiting on the AI or on the user open the review screen.
+  void _open(BuildContext context) {
+    final needsReview =
+        meal.source == MealSource.aiPhoto && meal.status != MealStatus.done;
+    if (!needsReview) {
+      showMealDetail(context, meal);
+      return;
+    }
+    context.push(
+      Uri(
+        path: '/confirm',
+        queryParameters: {
+          'mealId': '${meal.id}',
+          'keep': '1',
+          'returnTo': GoRouterState.of(context).uri.path,
+        },
+      ).toString(),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -59,7 +81,7 @@ class MealListTile extends ConsumerWidget {
       onDismissed: (_) =>
           ref.read(mealQueueNotifierProvider.notifier).deleteMeal(meal.id),
       child: GestureDetector(
-        onTap: () => showMealDetail(context, meal),
+        onTap: () => _open(context),
         child: _TileContent(meal: meal, isDark: isDark),
       ),
     );
@@ -288,11 +310,22 @@ class _TileContent extends StatelessWidget {
         ? GemaColors.darkOnErrCont
         : GemaColors.lightOnErrCont;
 
+    if (isPlanSuggestion(meal)) {
+      return (
+        'Parece o seu plano. Toque para confirmar',
+        dark ? GemaColors.darkPrimaryCont : GemaColors.lightPrimaryCont,
+        dark ? GemaColors.darkOnPrimCont : GemaColors.lightOnPrimCont,
+      );
+    }
     return switch (meal.status) {
       MealStatus.provisional => ('Estimativa manual', secCont, onSecCont),
-      MealStatus.queued => ('⏳ Na fila', surfVar, textSub),
-      MealStatus.processing => ('⏳ Processando', surfVar, textSub),
-      MealStatus.error => ('Falha ao processar', errCont, onErrCont),
+      MealStatus.queued => ('Na fila', surfVar, textSub),
+      MealStatus.processing => ('Analisando…', surfVar, textSub),
+      MealStatus.error => (
+        'Falha na análise. Toque para tentar de novo',
+        errCont,
+        onErrCont,
+      ),
       MealStatus.done => (null, Colors.transparent, Colors.transparent),
     };
   }

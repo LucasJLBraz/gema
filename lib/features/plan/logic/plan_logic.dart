@@ -284,6 +284,43 @@ PlanSelection resolveInitialSelection({
   return PlanSelection(variantId: variant.id, groups: resolvedGroups);
 }
 
+/// Plan totals carry no uncertainty band: min, max and point are the same.
+void setExactTotals(Meal meal, PlanTotals totals) {
+  meal
+    ..kcalPoint = totals.kcal
+    ..kcalMin = totals.kcal
+    ..kcalMax = totals.kcal
+    ..proteinPoint = totals.protein
+    ..proteinMin = totals.protein
+    ..proteinMax = totals.protein
+    ..carbPoint = totals.carb
+    ..carbMin = totals.carb
+    ..carbMax = totals.carb
+    ..fatPoint = totals.fat
+    ..fatMin = totals.fat
+    ..fatMax = totals.fat;
+}
+
+/// Whether [meal] holds a plan match found by the AI that the user has not
+/// confirmed yet: plan totals are filled in, `planFollowed` is still null.
+bool isPlanSuggestion(Meal meal) =>
+    meal.source == MealSource.aiPhoto &&
+    meal.status == MealStatus.provisional &&
+    meal.planSelectionJson != null;
+
+/// Decodes `Meal.planSelectionJson`, returning an empty map when malformed.
+Map<String, List<String>> decodePlanSelection(String? raw) {
+  if (raw == null) return const {};
+  try {
+    return {
+      for (final e in (jsonDecode(raw) as Map<String, dynamic>).entries)
+        e.key: (e.value as List).whereType<String>().toList(),
+    };
+  } catch (_) {
+    return const {};
+  }
+}
+
 List<PlanOption> selectedOptionsForVariant({
   required PlanVariant variant,
   required Map<String, List<String>> selection,

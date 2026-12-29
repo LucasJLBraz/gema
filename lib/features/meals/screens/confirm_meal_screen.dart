@@ -5,162 +5,112 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/gemini/api_key_storage.dart' as gemini;
-import '../../../core/gemini/gemini_service.dart' as gemini;
 import '../../../core/theme/app_theme.dart';
+import '../../plan/logic/plan_logic.dart';
+import '../../plan/models/meal_plan.dart';
+import '../../plan/providers/plan_provider.dart';
+import '../../plan/widgets/plan_slot_sheet.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
+import '../widgets/plan_suggestion_card.dart';
 
+/// Review screen for one meal. It never calls the AI: [QueueProcessor] owns
+/// that, and this screen follows the meal's status in Isar.
 class ConfirmMealScreen extends ConsumerStatefulWidget {
-  const ConfirmMealScreen({super.key, required this.mealId, this.returnTo});
+  const ConfirmMealScreen({
+    super.key,
+    required this.mealId,
+    this.returnTo,
+    this.keepOnExit = false,
+  });
   final int mealId;
   final String? returnTo;
+
+  /// Right after capture, leaving discards the meal. When the meal was already
+  /// in the day's list, leaving keeps it.
+  final bool keepOnExit;
 
   @override
   ConsumerState<ConfirmMealScreen> createState() => _ConfirmMealScreenState();
 }
 
 class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
-  bool _analyzing = false;
-  String? _clarifyingQuestion;
-  String? _error;
-  Meal? _meal;
+  bool _saving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadAndAnalyze();
+  MealQueueNotifier get _notifier =>
+      ref.read(mealQueueNotifierProvider.notifier);
+
+  void _leave() => context.go(widget.returnTo ?? '/home');
+
+  Future<void> _exit() async {
+    if (!widget.keepOnExit) await _notifier.deleteMeal(widget.mealId);
+    if (mounted) _leave();
   }
 
-  Future<void> _loadAndAnalyze() async {
-    final meal = await ref.read(mealByIdProvider(widget.mealId).future);
-    if (meal == null || !mounted) return;
-    setState(() {
-      _meal = meal;
-      // Only analyse if the queue processor hasn't already picked it up
-      if (meal.source == MealSource.aiPhoto &&
-          meal.status == MealStatus.queued) {
-        _analyzing = true;
-      }
-    });
-    // If it's already being processed in the background, just watch Isar
-    if (meal.source == MealSource.aiPhoto &&
-        meal.status == MealStatus.processing) {
-      _watchForCompletion(meal.id);
-      return;
-    }
-    if (meal.source == MealSource.aiPhoto && meal.status == MealStatus.queued) {
-      await _runAnalysis(meal);
-    }
-  }
-
-  Future<void> _runAnalysis(Meal meal) async {
+  Future<void> _confirmSuggestion(
+    Meal meal,
+    PlanDoc plan,
+    PlanSlot slot,
+    PlanVariant variant,
+  ) async {
+    if (_saving) return;
+    setState(() => _saving = true);
     try {
-      // Require at least a photo or a user note
-      if (meal.photoPath == null && meal.userNote.isEmpty) return;
-      final apiKey = await gemini.loadApiKey();
-      final result = await gemini.estimateMeal(
-        apiKey: apiKey,
-        photoPath: meal.photoPath,
-        userNote: meal.userNote,
-        retryCount: meal.retryCount,
+      await _notifier.confirmPlanMeal(
+        meal.id,
+        plan: plan,
+        slotId: slot.id,
+        variantId: variant.id,
+        selection: decodePlanSelection(meal.planSelectionJson),
+        eatenAt: meal.capturedAt,
       );
-      await ref
-          .read(mealQueueNotifierProvider.notifier)
-          .applyGeminiResult(
-            meal.id,
-            kcalMin: result.kcalMin,
-            kcalMax: result.kcalMax,
-            kcalPoint: result.kcalPoint,
-            proteinMin: result.proteinMin,
-            proteinMax: result.proteinMax,
-            proteinPoint: result.proteinPoint,
-            carbMin: result.carbMin,
-            carbMax: result.carbMax,
-            carbPoint: result.carbPoint,
-            fatMin: result.fatMin,
-            fatMax: result.fatMax,
-            fatPoint: result.fatPoint,
-            aiConfidence: result.aiConfidence,
-            aiRawJson: result.rawJson,
-            aiEmoji: result.mealEmoji,
-            mealName: result.mealName,
-            mealSummary: result.mealSummary,
-            components: result.components,
-          );
-      final updated = await ref.read(mealByIdProvider(meal.id).future);
-      if (mounted) {
-        setState(() {
-          _meal = updated;
-          _analyzing = false;
-          _clarifyingQuestion = result.clarifyingQuestion;
-        });
-      }
-    } on gemini.GeminiRateLimitException catch (e) {
-      if (mounted) {
-        setState(() {
-          _analyzing = false;
-          _error =
-              'Limite de requisições atingido. Aguarde ${e.retryAfterSeconds}s e tente novamente.';
-        });
-      }
-    } on gemini.GeminiApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _analyzing = false;
-          _error = e.message;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _analyzing = false;
-          _error = 'Erro inesperado: $e';
-        });
-      }
+      if (mounted) _leave();
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  /// Poll Isar until the meal leaves `processing` state (background processor handles it).
-  void _watchForCompletion(int mealId) {
-    setState(() => _analyzing = true);
-    Future.doWhile(() async {
-      await Future<void>.delayed(const Duration(seconds: 2));
-      if (!mounted) return false;
-      final updated = await ref.read(mealByIdProvider(mealId).future);
-      if (updated == null || !mounted) return false;
-      if (updated.status == MealStatus.processing ||
-          updated.status == MealStatus.queued) {
-        return true; // keep polling
-      }
-      setState(() {
-        _meal = updated;
-        _analyzing = false;
-      });
-      return false;
-    });
+  Future<void> _adjustSuggestion(
+    Meal meal,
+    PlanDoc plan,
+    PlanSlot slot,
+    PlanVariant variant,
+  ) async {
+    final saved = await showPlanSlotSheet(
+      context,
+      plan: plan,
+      slot: slot,
+      initialSelection: PlanSelection(
+        variantId: variant.id,
+        groups: decodePlanSelection(meal.planSelectionJson),
+      ),
+      alreadyLoggedToday: false,
+      confirming: meal,
+    );
+    if (saved == true && mounted) _leave();
   }
 
-  Future<void> _retry() async {
-    final meal = _meal;
-    if (meal == null) return;
-    setState(() {
-      _error = null;
-      _analyzing = true;
-    });
-    // Reset to queued so QueueProcessor picks it up (or run inline)
-    await _runAnalysis(meal);
-  }
-
-  Future<void> _save() async {
-    context.go(widget.returnTo ?? '/home');
-  }
-
-  Future<void> _discardAndExit() async {
-    await ref
-        .read(mealQueueNotifierProvider.notifier)
-        .deleteMeal(widget.mealId);
-    if (mounted) context.go(widget.returnTo ?? '/home');
+  /// Suggestion body, or `null` when the plan changed since the match (then the
+  /// only sensible action left is estimating).
+  Widget? _buildSuggestion(Meal meal) {
+    final plan = ref.watch(activePlanDocProvider);
+    if (plan == null || plan.ref != meal.planRef) return null;
+    final slot = plan.slotById(meal.planSlotId ?? '');
+    final variant = slot?.variantById(meal.planVariantId ?? '');
+    if (slot == null || variant == null) return null;
+    return PlanSuggestionCard(
+      slot: slot,
+      variant: variant,
+      selection: decodePlanSelection(meal.planSelectionJson),
+      kcal: meal.kcalPoint,
+      onConfirm: _saving
+          ? null
+          : () => _confirmSuggestion(meal, plan, slot, variant),
+      onAdjust: _saving
+          ? null
+          : () => _adjustSuggestion(meal, plan, slot, variant),
+      onReject: _saving ? null : () => _notifier.rejectPlanSuggestion(meal.id),
+    );
   }
 
   @override
@@ -184,16 +134,24 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
         ? GemaColors.chartFatDark
         : GemaColors.chartFatLight;
 
-    final meal = _meal;
+    final meal = ref.watch(mealByIdProvider(widget.mealId)).valueOrNull;
+    final pending =
+        meal != null &&
+        (meal.status == MealStatus.queued ||
+            meal.status == MealStatus.processing);
+    final failed = meal != null && meal.status == MealStatus.error;
+    final suggested = meal != null && isPlanSuggestion(meal);
 
     // Parse AI result from raw JSON (available after analysis completes)
     Map<String, dynamic>? aiJson;
     String aiSummary = '';
+    String? clarifyingQuestion;
     List<Map<String, dynamic>> aiComponents = [];
     if (meal != null && meal.aiRawJson != null) {
       try {
         aiJson = jsonDecode(meal.aiRawJson!) as Map<String, dynamic>;
         aiSummary = aiJson['meal_summary'] as String? ?? '';
+        clarifyingQuestion = aiJson['clarifying_question'] as String?;
         aiComponents = List<Map<String, dynamic>>.from(
           (aiJson['components'] as List? ?? []).map(
             (e) => Map<String, dynamic>.from(e as Map),
@@ -206,14 +164,15 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
-        await _discardAndExit();
+        await _exit();
       },
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Confirmar refeição'),
           leading: IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: _discardAndExit,
+            icon: Icon(widget.keepOnExit ? Icons.arrow_back : Icons.close),
+            tooltip: widget.keepOnExit ? 'Voltar' : 'Descartar refeição',
+            onPressed: _exit,
           ),
         ),
         body: SafeArea(
@@ -254,264 +213,237 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                         ),
                       const SizedBox(height: 16),
 
-                      // Analyzing state
-                      if (_analyzing) ...[
-                        const Center(child: CircularProgressIndicator()),
-                        const SizedBox(height: 12),
-                        Center(
-                          child: Text(
-                            'Analisando com Gemini...',
-                            style: GemaTextStyles.body.copyWith(color: textSub),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                      ],
-
-                      // Error
-                      if (_error != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? GemaColors.darkErrorCont
-                                : GemaColors.lightErrorCont,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                      if (pending)
+                        _PendingBody(
+                          processing: meal.status == MealStatus.processing,
+                          textSub: textSub,
+                          onContinue: _leave,
+                        )
+                      else if (failed)
+                        _FailedBody(
+                          isDark: isDark,
+                          onRetry: () => _notifier.retryMeal(meal.id),
+                        )
+                      else if (suggested)
+                        _buildSuggestion(meal) ??
+                            _StaleSuggestionBody(
+                              textSub: textSub,
+                              onEstimate: () =>
+                                  _notifier.rejectPlanSuggestion(meal.id),
+                            )
+                      else ...[
+                        // Confidence badge
+                        if (meal.aiConfidence != null) ...[
+                          Row(
                             children: [
                               Text(
-                                _error!,
-                                style: GemaTextStyles.body.copyWith(
-                                  color: isDark
-                                      ? GemaColors.darkOnErrCont
-                                      : GemaColors.lightOnErrCont,
+                                _confidenceText(meal.aiConfidence!),
+                                style: GemaTextStyles.label.copyWith(
+                                  color: _confidenceColor(
+                                    meal.aiConfidence!,
+                                    isDark,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 10),
-                              TextButton.icon(
-                                onPressed: _retry,
-                                icon: const Icon(Icons.refresh, size: 16),
-                                label: const Text('Tentar novamente'),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _confidenceHint(meal.aiConfidence!),
+                                  style: GemaTextStyles.micro.copyWith(
+                                    color: textDis,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
+                          const SizedBox(height: 14),
+                        ],
 
-                      // Confidence badge
-                      if (meal.aiConfidence != null) ...[
-                        Row(
-                          children: [
-                            Text(
-                              _confidenceText(meal.aiConfidence!),
-                              style: GemaTextStyles.label.copyWith(
-                                color: _confidenceColor(
-                                  meal.aiConfidence!,
-                                  isDark,
-                                ),
-                              ),
+                        // AI meal summary
+                        if (aiSummary.isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: surfaceVar,
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _confidenceHint(meal.aiConfidence!),
-                                style: GemaTextStyles.micro.copyWith(
-                                  color: textDis,
-                                  letterSpacing: 0,
-                                ),
-                              ),
+                            child: Text(
+                              aiSummary,
+                              style: GemaTextStyles.body.copyWith(color: text),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                      ],
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
-                      // AI meal summary
-                      if (!_analyzing && aiSummary.isNotEmpty) ...[
+                        // Components list
+                        if (aiComponents.isNotEmpty) ...[
+                          Text(
+                            'COMPONENTES',
+                            style: GemaTextStyles.caption.copyWith(
+                              color: textSub,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ...aiComponents.map(
+                            (c) => _ComponentRow(
+                              component: c,
+                              surfaceVar: surfaceVar,
+                              text: text,
+                              textSub: textSub,
+                              primary: primary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+
+                        // Clarifying question
+                        if (clarifyingQuestion != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? GemaColors.darkPrimaryCont
+                                  : GemaColors.lightPrimaryCont,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.help_outline,
+                                  size: 18,
+                                  color: isDark
+                                      ? GemaColors.darkOnPrimCont
+                                      : GemaColors.lightOnPrimCont,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    clarifyingQuestion,
+                                    style: GemaTextStyles.body.copyWith(
+                                      color: isDark
+                                          ? GemaColors.darkOnPrimCont
+                                          : GemaColors.lightOnPrimCont,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+
+                        // Interval display
                         Container(
-                          width: double.infinity,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: surfaceVar,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Text(
-                            aiSummary,
-                            style: GemaTextStyles.body.copyWith(color: text),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-
-                      // Components list
-                      if (!_analyzing && aiComponents.isNotEmpty) ...[
-                        Text(
-                          'COMPONENTES',
-                          style: GemaTextStyles.caption.copyWith(
-                            color: textSub,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        ...aiComponents.map(
-                          (c) => _ComponentRow(
-                            component: c,
-                            surfaceVar: surfaceVar,
-                            text: text,
-                            textSub: textSub,
-                            primary: primary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ],
-
-                      // Clarifying question
-                      if (_clarifyingQuestion != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? GemaColors.darkPrimaryCont
-                                : GemaColors.lightPrimaryCont,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
                           child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
-                              const Text('⚠️', style: TextStyle(fontSize: 16)),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _clarifyingQuestion!,
-                                  style: GemaTextStyles.body.copyWith(
-                                    color: isDark
-                                        ? GemaColors.darkOnPrimCont
-                                        : GemaColors.lightOnPrimCont,
+                              _IntervalCell(
+                                label: 'Mínimo',
+                                value: '${meal.kcalMin}',
+                                text: text,
+                                textSub: textSub,
+                              ),
+                              Column(
+                                children: [
+                                  Text(
+                                    '${meal.kcalPoint}',
+                                    style: GemaTextStyles.display.copyWith(
+                                      color: primary,
+                                      fontSize: 28,
+                                      letterSpacing: -1,
+                                    ),
                                   ),
-                                ),
+                                  Text(
+                                    'kcal',
+                                    style: GemaTextStyles.micro.copyWith(
+                                      color: textSub,
+                                      letterSpacing: 0,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              _IntervalCell(
+                                label: 'Máximo',
+                                value: '${meal.kcalMax}',
+                                text: text,
+                                textSub: textSub,
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(height: 14),
-                      ],
 
-                      // Interval display
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: surfaceVar,
-                          borderRadius: BorderRadius.circular(12),
+                        // Kcal stepper
+                        _KcalStepper(
+                          value: meal.kcalPoint,
+                          isDark: isDark,
+                          onChanged: (v) =>
+                              _notifier.updateKcalPoint(meal.id, v),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        const SizedBox(height: 6),
+                        Text(
+                          'Macros ajustados proporcionalmente',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: textDis,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Macro chips
+                        Row(
                           children: [
-                            _IntervalCell(
-                              label: 'Mínimo',
-                              value: '${meal.kcalMin}',
+                            _MacroChip(
+                              label: 'P',
+                              value: '${meal.proteinPoint}g',
+                              color: proteinColor,
+                              surfaceVar: surfaceVar,
                               text: text,
                               textSub: textSub,
                             ),
-                            Column(
-                              children: [
-                                Text(
-                                  '${meal.kcalPoint}',
-                                  style: GemaTextStyles.display.copyWith(
-                                    color: primary,
-                                    fontSize: 28,
-                                    letterSpacing: -1,
-                                  ),
-                                ),
-                                Text(
-                                  'kcal',
-                                  style: GemaTextStyles.micro.copyWith(
-                                    color: textSub,
-                                    letterSpacing: 0,
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(width: 8),
+                            _MacroChip(
+                              label: 'C',
+                              value: '${meal.carbPoint}g',
+                              color: carbColor,
+                              surfaceVar: surfaceVar,
+                              text: text,
+                              textSub: textSub,
                             ),
-                            _IntervalCell(
-                              label: 'Máximo',
-                              value: '${meal.kcalMax}',
+                            const SizedBox(width: 8),
+                            _MacroChip(
+                              label: 'G',
+                              value: '${meal.fatPoint}g',
+                              color: fatColor,
+                              surfaceVar: surfaceVar,
                               text: text,
                               textSub: textSub,
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 14),
+                        const SizedBox(height: 24),
 
-                      // Kcal stepper
-                      _KcalStepper(
-                        value: meal.kcalPoint,
-                        isDark: isDark,
-                        onChanged: (v) async {
-                          await ref
-                              .read(mealQueueNotifierProvider.notifier)
-                              .updateKcalPoint(meal.id, v);
-                          final updated = await ref.read(
-                            mealByIdProvider(meal.id).future,
-                          );
-                          if (mounted) setState(() => _meal = updated);
-                        },
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Macros ajustados proporcionalmente',
-                        style: GemaTextStyles.micro.copyWith(
-                          color: textDis,
-                          letterSpacing: 0,
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: _leave,
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              backgroundColor: primary,
+                              foregroundColor: onPrimary,
+                            ),
+                            child: const Text('Salvar refeição'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Macro chips
-                      Row(
-                        children: [
-                          _MacroChip(
-                            label: 'P',
-                            value: '${meal.proteinPoint}g',
-                            color: proteinColor,
-                            surfaceVar: surfaceVar,
-                            text: text,
-                            textSub: textSub,
-                          ),
-                          const SizedBox(width: 8),
-                          _MacroChip(
-                            label: 'C',
-                            value: '${meal.carbPoint}g',
-                            color: carbColor,
-                            surfaceVar: surfaceVar,
-                            text: text,
-                            textSub: textSub,
-                          ),
-                          const SizedBox(width: 8),
-                          _MacroChip(
-                            label: 'G',
-                            value: '${meal.fatPoint}g',
-                            color: fatColor,
-                            surfaceVar: surfaceVar,
-                            text: text,
-                            textSub: textSub,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: _analyzing ? null : _save,
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            backgroundColor: primary,
-                            foregroundColor: onPrimary,
-                          ),
-                          child: const Text('Salvar refeição'),
-                        ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -537,6 +469,107 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     'medium' => '— escala parcialmente identificada',
     _ => '— sem referência de escala clara',
   };
+}
+
+class _PendingBody extends StatelessWidget {
+  const _PendingBody({
+    required this.processing,
+    required this.textSub,
+    required this.onContinue,
+  });
+  final bool processing;
+  final Color textSub;
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        const Center(child: CircularProgressIndicator()),
+        const SizedBox(height: 16),
+        Text(
+          processing
+              ? 'Analisando a refeição…'
+              : 'Na fila. A análise começa assim que houver conexão.',
+          style: GemaTextStyles.body.copyWith(color: textSub),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 24),
+        ElevatedButton(
+          onPressed: onContinue,
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+          child: const Text('Continuar em segundo plano'),
+        ),
+      ],
+    );
+  }
+}
+
+class _FailedBody extends StatelessWidget {
+  const _FailedBody({required this.isDark, required this.onRetry});
+  final bool isDark;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isDark
+                ? GemaColors.darkErrorCont
+                : GemaColors.lightErrorCont,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            'Não foi possível estimar esta refeição. Confira a chave do Gemini '
+            'em Configurações e tente de novo.',
+            style: GemaTextStyles.body.copyWith(
+              color: isDark
+                  ? GemaColors.darkOnErrCont
+                  : GemaColors.lightOnErrCont,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        ElevatedButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Tentar novamente'),
+        ),
+      ],
+    );
+  }
+}
+
+class _StaleSuggestionBody extends StatelessWidget {
+  const _StaleSuggestionBody({required this.textSub, required this.onEstimate});
+  final Color textSub;
+  final VoidCallback onEstimate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Esta refeição foi comparada com um plano que não está mais ativo.',
+          style: GemaTextStyles.body.copyWith(color: textSub),
+        ),
+        const SizedBox(height: 16),
+        ElevatedButton(
+          onPressed: onEstimate,
+          child: const Text('Estimar refeição'),
+        ),
+      ],
+    );
+  }
 }
 
 class _IntervalCell extends StatelessWidget {
@@ -569,7 +602,7 @@ class _IntervalCell extends StatelessWidget {
   }
 }
 
-class _KcalStepper extends StatelessWidget {
+class _KcalStepper extends StatefulWidget {
   const _KcalStepper({
     required this.value,
     required this.isDark,
@@ -580,7 +613,19 @@ class _KcalStepper extends StatelessWidget {
   final ValueChanged<int> onChanged;
 
   @override
+  State<_KcalStepper> createState() => _KcalStepperState();
+}
+
+class _KcalStepperState extends State<_KcalStepper> {
+  /// Thumb position while dragging. Saved on release only, so repeated rounding
+  /// does not drift the macros.
+  double? _dragging;
+
+  @override
   Widget build(BuildContext context) {
+    final value = widget.value;
+    final isDark = widget.isDark;
+    final onChanged = widget.onChanged;
     final outline = isDark ? GemaColors.darkOutline : GemaColors.lightOutline;
     final surface = isDark ? GemaColors.darkSurface : GemaColors.lightSurface;
     final text = isDark ? GemaColors.darkText : GemaColors.lightText;
@@ -601,11 +646,16 @@ class _KcalStepper extends StatelessWidget {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
             ),
             child: Slider(
-              value: value.clamp(0, 2000).toDouble(),
+              value: _dragging ?? value.clamp(0, 2000).toDouble(),
               min: 0,
               max: 2000,
               divisions: 400,
-              onChanged: (v) => onChanged(v.round()),
+              label: '${(_dragging ?? value).round()} kcal',
+              onChanged: (v) => setState(() => _dragging = v),
+              onChangeEnd: (v) {
+                setState(() => _dragging = null);
+                onChanged(v.round());
+              },
             ),
           ),
         ),

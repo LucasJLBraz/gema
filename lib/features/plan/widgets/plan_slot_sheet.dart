@@ -4,21 +4,25 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/time/current_day_provider.dart';
+import '../../meals/models/meal.dart';
 import '../../meals/providers/meal_provider.dart';
 import '../../meals/screens/describe_meal_sheet.dart';
 import '../../meals/widgets/quick_add_sheet.dart';
 import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 
-Future<void> showPlanSlotSheet(
+/// Returns `true` when a meal was recorded. With [confirming], the sheet edits
+/// that AI-suggested meal in place of creating a new one.
+Future<bool?> showPlanSlotSheet(
   BuildContext context, {
   required PlanDoc plan,
   required PlanSlot slot,
   required PlanSelection initialSelection,
   required bool alreadyLoggedToday,
   String returnTo = '/plan',
+  Meal? confirming,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -31,6 +35,7 @@ Future<void> showPlanSlotSheet(
       initialSelection: initialSelection,
       alreadyLoggedToday: alreadyLoggedToday,
       returnTo: returnTo,
+      confirming: confirming,
     ),
   );
 }
@@ -43,6 +48,7 @@ class PlanSlotSheet extends ConsumerStatefulWidget {
     required this.initialSelection,
     required this.alreadyLoggedToday,
     this.returnTo = '/plan',
+    this.confirming,
   });
 
   final PlanDoc plan;
@@ -50,6 +56,7 @@ class PlanSlotSheet extends ConsumerStatefulWidget {
   final PlanSelection initialSelection;
   final bool alreadyLoggedToday;
   final String returnTo;
+  final Meal? confirming;
 
   @override
   ConsumerState<PlanSlotSheet> createState() => _PlanSlotSheetState();
@@ -66,7 +73,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   void initState() {
     super.initState();
     final now = ref.read(clockProvider)();
-    _eatenAt = now;
+    _eatenAt = widget.confirming?.capturedAt ?? now;
 
     _variantId =
         widget.slot.variantById(widget.initialSelection.variantId)?.id ??
@@ -131,10 +138,11 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     );
     if (picked == null || !mounted) return;
 
+    final day = widget.confirming?.capturedAt ?? now;
     final candidate = DateTime(
-      now.year,
-      now.month,
-      now.day,
+      day.year,
+      day.month,
+      day.day,
       picked.hour,
       picked.minute,
     );
@@ -179,6 +187,21 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
 
     setState(() => _saving = true);
     try {
+      final confirming = widget.confirming;
+      if (confirming != null) {
+        await ref
+            .read(mealQueueNotifierProvider.notifier)
+            .confirmPlanMeal(
+              confirming.id,
+              plan: widget.plan,
+              slotId: widget.slot.id,
+              variantId: _activeVariant.id,
+              selection: _activeSelection,
+              eatenAt: _eatenAt,
+            );
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
       final mealId = await ref
           .read(mealQueueNotifierProvider.notifier)
           .logPlanMeal(
@@ -191,7 +214,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
       final notifier = ref.read(mealQueueNotifierProvider.notifier);
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
       messenger?.showSnackBar(
         SnackBar(
           content: Text('${widget.slot.label} registrada.'),
@@ -629,18 +652,20 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                         : const Text('Registrar'),
                   ),
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: _saving ? null : _showAteSomethingElse,
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      side: BorderSide(color: outline),
+                if (widget.confirming == null) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: _saving ? null : _showAteSomethingElse,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        side: BorderSide(color: outline),
+                      ),
+                      child: const Text('Comi outra coisa'),
                     ),
-                    child: const Text('Comi outra coisa'),
                   ),
-                ),
+                ],
               ],
             ),
           ),

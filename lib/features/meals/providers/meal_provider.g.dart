@@ -6,7 +6,7 @@ part of 'meal_provider.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$todayMealsHash() => r'8421f3e88dc931c2968bef301c2a436311b5e77f';
+String _$todayMealsHash() => r'667ac253b78cb8d794b53fcf5fc1ac9b25dd08ee';
 
 /// See also [todayMeals].
 @ProviderFor(todayMeals)
@@ -20,7 +20,7 @@ final todayMealsProvider = AutoDisposeStreamProvider<List<Meal>>.internal(
 );
 
 typedef TodayMealsRef = AutoDisposeStreamProviderRef<List<Meal>>;
-String _$mealsForDayHash() => r'560b5210b96c2d33a3e09f64c0f15bfc28375945';
+String _$mealsForDayHash() => r'0a4635e54b0f0fde907a711ce7ceaf970847849c';
 
 /// Copied from Dart SDK
 class _SystemHash {
@@ -169,7 +169,7 @@ class _MealsForDayProviderElement
   DateTime get day => (origin as MealsForDayProvider).day;
 }
 
-String _$mealByIdHash() => r'030ceed07c72256a64ea78b3db9288a59a137a33';
+String _$mealByIdHash() => r'3beb2d91ead0a39faee02e46c9a717b79c1c0c4d';
 
 /// See also [mealById].
 @ProviderFor(mealById)
@@ -214,7 +214,7 @@ class MealByIdFamily extends Family<AsyncValue<Meal?>> {
 }
 
 /// See also [mealById].
-class MealByIdProvider extends AutoDisposeFutureProvider<Meal?> {
+class MealByIdProvider extends AutoDisposeStreamProvider<Meal?> {
   /// See also [mealById].
   MealByIdProvider(
     int id,
@@ -248,7 +248,7 @@ class MealByIdProvider extends AutoDisposeFutureProvider<Meal?> {
 
   @override
   Override overrideWith(
-    FutureOr<Meal?> Function(MealByIdRef provider) create,
+    Stream<Meal?> Function(MealByIdRef provider) create,
   ) {
     return ProviderOverride(
       origin: this,
@@ -265,7 +265,7 @@ class MealByIdProvider extends AutoDisposeFutureProvider<Meal?> {
   }
 
   @override
-  AutoDisposeFutureProviderElement<Meal?> createElement() {
+  AutoDisposeStreamProviderElement<Meal?> createElement() {
     return _MealByIdProviderElement(this);
   }
 
@@ -283,12 +283,12 @@ class MealByIdProvider extends AutoDisposeFutureProvider<Meal?> {
   }
 }
 
-mixin MealByIdRef on AutoDisposeFutureProviderRef<Meal?> {
+mixin MealByIdRef on AutoDisposeStreamProviderRef<Meal?> {
   /// The parameter `id` of this provider.
   int get id;
 }
 
-class _MealByIdProviderElement extends AutoDisposeFutureProviderElement<Meal?>
+class _MealByIdProviderElement extends AutoDisposeStreamProviderElement<Meal?>
     with MealByIdRef {
   _MealByIdProviderElement(super.provider);
 
@@ -296,7 +296,7 @@ class _MealByIdProviderElement extends AutoDisposeFutureProviderElement<Meal?>
   int get id => (origin as MealByIdProvider).id;
 }
 
-String _$mealQueueNotifierHash() => r'16159464df4caa6923eb3a01920e640cf87d72ba';
+String _$mealQueueNotifierHash() => r'4560e5f741791fa2f8f0aedc90c148b83328b329';
 
 /// See also [MealQueueNotifier].
 @ProviderFor(MealQueueNotifier)

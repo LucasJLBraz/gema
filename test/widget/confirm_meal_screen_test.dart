@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,9 +8,14 @@ import 'package:go_router/go_router.dart';
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/providers/meal_provider.dart';
 import 'package:gema/features/meals/screens/confirm_meal_screen.dart';
+import 'package:gema/features/plan/logic/plan_parser.dart';
+import 'package:gema/features/plan/models/meal_plan.dart';
+import 'package:gema/features/plan/providers/plan_provider.dart';
 
 class _FakeMealQueueNotifier extends MealQueueNotifier {
   int? deletedMealId;
+  int? retriedMealId;
+  (String, Map<String, List<String>>)? confirmed;
 
   @override
   Future<List<Meal>> build() async => [];
@@ -17,6 +24,21 @@ class _FakeMealQueueNotifier extends MealQueueNotifier {
   Future<void> deleteMeal(int mealId) async {
     deletedMealId = mealId;
   }
+
+  @override
+  Future<void> confirmPlanMeal(
+    int mealId, {
+    required PlanDoc plan,
+    required String slotId,
+    required String variantId,
+    required Map<String, List<String>> selection,
+    required DateTime eatenAt,
+  }) async {
+    confirmed = (slotId, selection);
+  }
+
+  @override
+  Future<void> retryMeal(int mealId) async => retriedMealId = mealId;
 }
 
 const _mealId = 42;
@@ -34,14 +56,20 @@ Meal _buildDoneMeal() {
 }
 
 void main() {
-  Future<_FakeMealQueueNotifier> pumpConfirmScreen(WidgetTester tester) async {
+  Future<_FakeMealQueueNotifier> pumpConfirmScreen(
+    WidgetTester tester, {
+    Meal? meal,
+    bool keepOnExit = false,
+    PlanDoc? plan,
+  }) async {
     final fakeNotifier = _FakeMealQueueNotifier();
     final router = GoRouter(
       initialLocation: '/confirm',
       routes: [
         GoRoute(
           path: '/confirm',
-          builder: (_, _) => const ConfirmMealScreen(mealId: _mealId),
+          builder: (_, _) =>
+              ConfirmMealScreen(mealId: _mealId, keepOnExit: keepOnExit),
         ),
         GoRoute(
           path: '/home',
@@ -52,13 +80,18 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          mealByIdProvider(_mealId).overrideWith((ref) => _buildDoneMeal()),
+          mealByIdProvider(
+            _mealId,
+          ).overrideWith((ref) => Stream.value(meal ?? _buildDoneMeal())),
           mealQueueNotifierProvider.overrideWith(() => fakeNotifier),
+          activePlanDocProvider.overrideWithValue(plan),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
-    await tester.pumpAndSettle();
+    // Not pumpAndSettle: the waiting state has an endless spinner.
+    await tester.pump();
+    await tester.pump();
     return fakeNotifier;
   }
 
@@ -87,4 +120,72 @@ void main() {
       expect(fakeNotifier.deletedMealId, _mealId);
     },
   );
+
+  testWidgets('while waiting, the user can leave without losing the meal', (
+    tester,
+  ) async {
+    final fake = await pumpConfirmScreen(
+      tester,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.queued,
+    );
+    expect(find.text('Salvar refeição'), findsNothing);
+
+    await tester.tap(find.text('Continuar em segundo plano'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('HOME'), findsOneWidget);
+    expect(fake.deletedMealId, isNull);
+  });
+
+  testWidgets('opened from the list, leaving keeps the meal', (tester) async {
+    final fake = await pumpConfirmScreen(tester, keepOnExit: true);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
+    expect(fake.deletedMealId, isNull);
+  });
+
+  testWidgets('a failed meal offers a retry', (tester) async {
+    final fake = await pumpConfirmScreen(
+      tester,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.error,
+    );
+    await tester.tap(find.text('Tentar novamente'));
+    expect(fake.retriedMealId, _mealId);
+  });
+
+  testWidgets('a plan suggestion shows portions and records in one tap', (
+    tester,
+  ) async {
+    final plan = parsePlanJson(
+      File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
+    ).doc!;
+    final fake = await pumpConfirmScreen(
+      tester,
+      plan: plan,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.provisional
+        ..planRef = plan.ref
+        ..planSlotId = 'jantar'
+        ..planVariantId = 'prato'
+        ..planSelectionJson = '{"carne":["frango"],"salada":[]}',
+    );
+    expect(find.text('120 g'), findsOneWidget);
+    expect(find.textContaining('Não identifiquei: Salada'), findsOneWidget);
+
+    await tester.tap(find.text('Foi isso, registrar'));
+    await tester.pumpAndSettle();
+
+    expect(fake.confirmed?.$1, 'jantar');
+    expect(fake.confirmed?.$2, {
+      'carne': ['frango'],
+      'salada': <String>[],
+    });
+    expect(find.text('HOME'), findsOneWidget);
+  });
 }

@@ -79,7 +79,11 @@ GoRouter router(Ref ref) {
         builder: (_, state) {
           final qp = state.uri.queryParameters;
           final mealId = int.parse(qp['mealId'] ?? '0');
-          return ConfirmMealScreen(mealId: mealId, returnTo: qp['returnTo']);
+          return ConfirmMealScreen(
+            mealId: mealId,
+            returnTo: qp['returnTo'],
+            keepOnExit: qp['keep'] == '1',
+          );
         },
       ),
       GoRoute(

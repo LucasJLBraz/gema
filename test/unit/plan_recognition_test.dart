@@ -1,0 +1,179 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:gema/features/plan/logic/plan_parser.dart';
+import 'package:gema/features/plan/logic/plan_recognition.dart';
+import 'package:gema/features/plan/models/meal_plan.dart';
+
+final PlanDoc _plan = parsePlanJson(
+  File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
+).doc!;
+
+/// Answers saying "none of this is in the meal" for every question.
+Map<String, dynamic> _nothing() => {
+  for (final MapEntry(:key, :value) in buildPlanQuestions(_plan).entries)
+    key: (value as Map)['type'] == 'noul'
+        ? {'type': 'noul', 'noul': 0.02}
+        : {
+            'type': 'choice',
+            'probabilities': {'other': 0.97},
+          },
+};
+
+Map<String, dynamic> _choice(String option, [double p = 0.95]) => {
+  'type': 'choice',
+  'probabilities': {option: p, 'other': 1 - p},
+};
+
+Map<String, dynamic> _covered([double p = 0.95]) => {'type': 'noul', 'noul': p};
+
+void main() {
+  final morning = DateTime(2026, 12, 28, 8, 20);
+  final evening = DateTime(2026, 12, 28, 18, 30);
+
+  test('builds one valid question per group plus one per variant', () {
+    final questions = buildPlanQuestions(_plan);
+
+    expect(
+      questions.keys,
+      unorderedEquals([
+        's0v0g0',
+        's0v0g1',
+        's0v0',
+        's1v0g0',
+        's1v0g1',
+        's1v0',
+        's1v1g0',
+        's1v1',
+      ]),
+    );
+    final protein = questions['s0v0g1'] as Map;
+    expect(protein['type'], 'choice');
+    expect(protein['criteria'], {
+      'o0': 'Ovos (Ovo)',
+      'o1': 'Frango',
+      'other': isNotEmpty,
+    });
+  });
+
+  test('matches the slot, variant and options seen in the meal', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: morning,
+      answers: _nothing()
+        ..['s0v0g0'] = _choice('o0')
+        ..['s0v0g1'] = _choice('o1', 0.9)
+        ..['s0v0'] = _covered(),
+    )!;
+
+    expect(match.slot.id, 'cafe');
+    expect(match.selection, {
+      'carbo': ['pao'],
+      'proteina': ['frango'],
+    });
+    expect(match.confidence, closeTo(0.9, 1e-9));
+  });
+
+  test('food outside the plan blocks the match', () {
+    expect(
+      interpretPlanAnswers(
+        plan: _plan,
+        eatenAt: morning,
+        answers: _nothing()
+          ..['s0v0g0'] = _choice('o0')
+          ..['s0v0g1'] = _choice('o0')
+          ..['s0v0'] = _covered(0.3),
+      ),
+      isNull,
+    );
+  });
+
+  test('hesitation between options blocks the match', () {
+    expect(
+      interpretPlanAnswers(
+        plan: _plan,
+        eatenAt: morning,
+        answers: _nothing()
+          ..['s0v0g0'] = _choice('o0')
+          ..['s0v0g1'] = {
+            'type': 'choice',
+            'probabilities': {'o0': 0.45, 'o1': 0.45, 'other': 0.1},
+          }
+          ..['s0v0'] = _covered(),
+      ),
+      isNull,
+    );
+  });
+
+  test('an unseen group stays empty instead of taking the default', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: evening,
+      answers: _nothing()
+        ..['s1v0g0'] = _choice('o0')
+        ..['s1v0'] = _covered(),
+    )!;
+
+    expect(match.slot.id, 'jantar');
+    expect(match.selection, {
+      'carne': ['frango'],
+      'salada': <String>[],
+    });
+  });
+
+  test('time and open slots break ties between similar meals', () {
+    // Only bread: half of the "cafe" slot and all of the "jantar" snack.
+    Map<String, dynamic> bread() => _nothing()
+      ..['s0v0g0'] = _choice('o0')
+      ..['s0v0'] = _covered()
+      ..['s1v1g0'] = _choice('o0')
+      ..['s1v1'] = _covered();
+
+    PlanMatch? at(DateTime when, [Set<String> logged = const {}]) =>
+        interpretPlanAnswers(
+          plan: _plan,
+          eatenAt: when,
+          answers: bread(),
+          loggedSlotIds: logged,
+        );
+
+    expect(at(morning)!.slot.id, 'cafe');
+    expect(at(evening)!.slot.id, 'jantar');
+    expect(at(morning, {'cafe'})!.slot.id, 'jantar');
+  });
+
+  test('a weak match in the right slot never yields to the wrong slot', () {
+    expect(
+      interpretPlanAnswers(
+        plan: _plan,
+        eatenAt: morning,
+        threshold: 0.8,
+        answers: _nothing()
+          ..['s0v0g0'] = _choice('o0', 0.75)
+          ..['s0v0g1'] = _choice('o0', 0.75)
+          ..['s0v0'] = _covered()
+          ..['s1v1g0'] = _choice('o0', 0.85)
+          ..['s1v1'] = _covered(),
+      ),
+      isNull,
+    );
+  });
+
+  test('missing or malformed answers never match', () {
+    expect(
+      interpretPlanAnswers(plan: _plan, eatenAt: morning, answers: const {}),
+      isNull,
+    );
+    expect(
+      interpretPlanAnswers(
+        plan: _plan,
+        eatenAt: morning,
+        answers: {
+          for (final key in buildPlanQuestions(_plan).keys) key: 'unexpected',
+        },
+      ),
+      isNull,
+    );
+  });
+}
