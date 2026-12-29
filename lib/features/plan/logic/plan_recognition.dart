@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../models/meal_plan.dart';
+import 'plan_portions.dart';
 
 /// Minimum calibrated probability for *every* check behind a suggestion.
 /// A false positive costs the user one tap ("Não é do plano"), a false negative
@@ -11,6 +12,10 @@ import '../models/meal_plan.dart';
 /// and text-only, so re-tune with `tool/benchmark_plan_match.dart` when real
 /// photos are available or when the model or the questions change.
 const planMatchThreshold = 0.5;
+
+/// Probability a portion answer needs before it counts; below it the portion is
+/// kept as planned and marked doubtful. Uncalibrated: no weighed photos yet.
+const portionThreshold = 0.6;
 
 /// Documented request limits of the Decisions API.
 const _maxQuestions = 1000;
@@ -25,6 +30,9 @@ class PlanMatch {
     required this.variant,
     required this.selection,
     required this.confidence,
+    this.portions = const {},
+    this.offPlan = false,
+    this.portionDoubt = false,
   });
 
   final PlanDoc plan;
@@ -35,6 +43,15 @@ class PlanMatch {
   /// the meal are present with an empty list.
   final Map<String, List<String>> selection;
   final double confidence;
+
+  /// Portion seen for each recognized group, keyed by group id.
+  final Map<String, PlanPortion> portions;
+
+  /// The meal also holds food outside [variant], not estimated yet.
+  final bool offPlan;
+
+  /// Some portion could not be judged.
+  final bool portionDoubt;
 }
 
 String _groupKey(int s, int v, int g) => 's${s}v${v}g$g';
@@ -49,10 +66,18 @@ String _describeOption(PlanDoc plan, PlanOption option) {
   return foods.isEmpty ? option.label : '${option.label} (${foods.join(', ')})';
 }
 
-/// Builds one batch covering every slot and variant: a `choice` per group
-/// (which option is in the meal, or none) plus one yes/no per variant (is
-/// everything on the plate part of it). Returns an empty map when the plan does
-/// not fit in one request.
+String _describePortion(PlanOption option) {
+  final grams = '${plannedGrams([option]).round()} g';
+  final measure = option.measure.contains(grams)
+      ? option.measure
+      : '${option.measure} ($grams)';
+  return '${option.label}: $measure';
+}
+
+/// Builds one batch covering every slot and variant: two `choice` per group
+/// (which option is in the meal, or none, and how large its portion is) plus one
+/// yes/no per variant (is everything on the plate part of it). Returns an empty
+/// map when the plan does not fit in one request.
 ///
 /// Time of day is deliberately absent: the API docs recommend comparing times
 /// in code, which [interpretPlanAnswers] does.
@@ -76,6 +101,20 @@ Map<String, dynamic> buildPlanQuestions(PlanDoc plan) {
               '"${group.label}" faz parte da refeição?',
           'criteria': criteria,
         };
+        questions['${_groupKey(s, v, g)}p'] = {
+          'type': 'choice',
+          'instructions':
+              'Considerando a foto e/ou a descrição, a porção do alimento de '
+              '"${group.label}" é menor, parecida ou maior que a planejada? '
+              'Porção planejada: '
+              '${group.options.map(_describePortion).join('; ')}',
+          'criteria': {
+            'less': 'Menor que a porção planejada.',
+            'planned': 'Parecida com a porção planejada.',
+            'more': 'Maior que a porção planejada.',
+            'unclear': 'A foto ou descrição não permite comparar.',
+          },
+        };
       }
       questions[_coverageKey(s, v)] = {
         'type': 'noul',
@@ -98,6 +137,29 @@ Map<String, dynamic> buildPlanQuestions(PlanDoc plan) {
 
 double? _probability(Object? raw) => raw is num ? raw.toDouble() : null;
 
+/// Portion level of one answer, and whether it was too unsure to use. A missing
+/// or malformed answer is neither: it never blocks a match.
+(PortionLevel, bool) _portionAnswer(Object? answer) {
+  final probabilities = answer is Map ? answer['probabilities'] : null;
+  if (probabilities is! Map) return (PortionLevel.planned, false);
+  var level = PortionLevel.planned;
+  var top = 0.0;
+  var answered = _probability(probabilities['unclear']) != null;
+  for (final candidate in PortionLevel.values) {
+    final p = _probability(probabilities[candidate.name]);
+    if (p == null) continue;
+    answered = true;
+    if (p > top) {
+      top = p;
+      level = candidate;
+    }
+  }
+  if (!answered) return (PortionLevel.planned, false);
+  return top >= portionThreshold
+      ? (level, false)
+      : (PortionLevel.planned, true);
+}
+
 /// How far below the threshold a candidate of the expected slot still counts as
 /// a near miss, and how close to the winner's confidence it must be.
 const _nearMissMargin = 0.15;
@@ -106,7 +168,10 @@ const _nearMissRatio = 0.7;
 /// Turns the answers to [buildPlanQuestions] into the best plan match, or
 /// `null` when no variant passes [threshold].
 ///
-/// A variant's confidence is its weakest check. Ranking between the passing
+/// A variant's confidence is its weakest check. A variant whose groups all pass
+/// but whose coverage does not (something else is on the plate) is a partial
+/// match when more than half of its required groups were seen, and ranks at half
+/// its value. Ranking between the passing
 /// variants also weighs how much of the variant was seen and whether the slot
 /// is the closest one still open at [eatenAt], because lunch and dinner often
 /// share the same foods. A winner from another slot is dropped when the
@@ -137,9 +202,11 @@ PlanMatch? interpretPlanAnswers({
   for (final (s, slot) in plan.slots.indexed) {
     for (final (v, variant) in slot.variants.indexed) {
       final coverage = answers[_coverageKey(s, v)];
-      var confidence = coverage is Map
-          ? _probability(coverage['noul']) ?? 0.0
-          : 0.0;
+      final covered = coverage is Map ? _probability(coverage['noul']) : null;
+      if (covered == null) continue;
+      var confidence = 1.0;
+      var portionDoubt = false;
+      final portions = <String, PlanPortion>{};
       final selection = <String, List<String>>{};
       var required = 0;
       var requiredSeen = 0;
@@ -164,7 +231,17 @@ PlanMatch? interpretPlanAnswers({
         }
         final seen = top != null && topProbability > absent;
         selection[group.id] = seen ? [top.id] : const [];
-        if (seen) seenGroups++;
+        if (seen) {
+          seenGroups++;
+          final (level, doubt) = _portionAnswer(
+            answers['${_groupKey(s, v, g)}p'],
+          );
+          portions[group.id] = PlanPortion(
+            level: level,
+            basis: PortionBasis.photo,
+          );
+          portionDoubt = portionDoubt || doubt;
+        }
         confidence = min(confidence, seen ? topProbability : absent);
         if (group.min > 0) {
           required++;
@@ -175,6 +252,16 @@ PlanMatch? interpretPlanAnswers({
       if (selection.values.every((ids) => ids.isEmpty)) continue;
       if (requiredSeen * 2 < required) continue;
 
+      final offPlan = covered < threshold;
+      if (offPlan) {
+        final mostlySeen = required == 0
+            ? seenGroups * 2 > variant.groups.length
+            : requiredSeen * 2 > required;
+        if (!mostlySeen) continue;
+      } else {
+        confidence = min(confidence, covered);
+      }
+
       if (confidence < threshold) {
         if (slot.id == expectedSlotId) nearMiss = max(nearMiss, confidence);
         continue;
@@ -184,7 +271,7 @@ PlanMatch? interpretPlanAnswers({
           ? seenGroups / variant.groups.length
           : requiredSeen / required;
       final timeWeight = slot.id == expectedSlotId ? 1.0 : 0.4;
-      final rank = confidence * seenFraction * timeWeight;
+      final rank = confidence * seenFraction * timeWeight * (offPlan ? 0.5 : 1);
       if (rank > bestRank) {
         bestRank = rank;
         best = PlanMatch(
@@ -193,6 +280,9 @@ PlanMatch? interpretPlanAnswers({
           variant: variant,
           selection: selection,
           confidence: confidence,
+          portions: portions,
+          offPlan: offPlan,
+          portionDoubt: portionDoubt,
         );
       }
     }

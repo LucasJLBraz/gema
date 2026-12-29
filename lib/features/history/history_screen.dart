@@ -122,24 +122,23 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
     final totalKcalMin = meals.fold(
       0,
-      (s, m) => s + (m.source == MealSource.aiPhoto ? m.kcalMin : m.kcalPoint),
+      (s, m) => s + (hasKcalRange(m) ? m.kcalMin : m.kcalPoint),
     );
     final totalKcalMax = meals.fold(
       0,
-      (s, m) => s + (m.source == MealSource.aiPhoto ? m.kcalMax : m.kcalPoint),
+      (s, m) => s + (hasKcalRange(m) ? m.kcalMax : m.kcalPoint),
     );
     final totalProteinMax = meals.fold(
       0,
-      (s, m) =>
-          s + (m.source == MealSource.aiPhoto ? m.proteinMax : m.proteinPoint),
+      (s, m) => s + (hasKcalRange(m) ? m.proteinMax : m.proteinPoint),
     );
     final totalCarbMax = meals.fold(
       0,
-      (s, m) => s + (m.source == MealSource.aiPhoto ? m.carbMax : m.carbPoint),
+      (s, m) => s + (hasKcalRange(m) ? m.carbMax : m.carbPoint),
     );
     final totalFatMax = meals.fold(
       0,
-      (s, m) => s + (m.source == MealSource.aiPhoto ? m.fatMax : m.fatPoint),
+      (s, m) => s + (hasKcalRange(m) ? m.fatMax : m.fatPoint),
     );
     final hasRange = totalKcalMax - totalKcalMin >= 20;
 

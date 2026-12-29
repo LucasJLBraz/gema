@@ -99,3 +99,11 @@ Origem: uso real do app e crítica do discovery de usabilidade da v1.2.0 (issue 
 - Seletores de data e hora em português e 24 h, com delegate próprio (`lib/core/l10n`). Textos do Material fora dessa lista continuam em inglês.
 - Botão de salvar fixo na confirmação, Configurações com seções recolhidas, "Desfazer" na água, erros de câmera sem texto técnico, alvos de 48 dp e contraste.
 - **Pendente:** com plano ativo em tela pequena (360x780), "Registrar refeição" fica abaixo da dobra. Fechar Configurações descarta alterações sem avisar.
+
+## Porção por componente e faixa de calorias (2026-12-29, v1.7.0)
+
+- **Reconhecimento por componente:** um alimento fora do plano não derruba mais o reconhecimento. Se mais da metade dos grupos obrigatórios bater, o plano é mantido e só o resto é estimado, em "Fora do plano".
+- **Porção por grupo:** "Menos" (0,7), "No plano" (1), "Mais" (1,35) ou peso em gramas. A pergunta de porção vai na mesma chamada do Gemini Decision. Fica em `Meal.planDetailJson`.
+- **Segunda análise** (`plan_refine_service.dart`): só quando há item fora do plano ou foto com porção duvidosa. O cartão aparece antes, e confirmar não espera. Uma refeição nova passa na frente da pausa da segunda análise.
+- **Faixa de calorias** nas refeições do plano e no total do dia: foto −20%/+30%, porção confirmada ±10%, "Menos"/"Mais" ±15%, pesado sem faixa. São valores iniciais, sem calibração. Registros antigos não mudam.
+- **Pendente:** calibrar limiares e larguras com fotos reais, algumas pesadas. As perguntas de porção e a segunda análise nunca rodaram com a API real. A mudança nas perguntas também pede nova medição com `tool/benchmark_plan_match.dart`.

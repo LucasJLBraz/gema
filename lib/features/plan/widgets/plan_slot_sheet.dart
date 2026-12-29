@@ -15,6 +15,7 @@ import '../logic/plan_logic.dart';
 import '../models/meal_plan.dart';
 import 'log_plan_slot.dart';
 import 'plan_group_picker.dart';
+import 'portion_input.dart';
 
 /// Returns `true` when a meal was recorded. With [editing], the sheet edits
 /// that meal (an AI suggestion or an earlier record) in place of creating one.
@@ -110,6 +111,14 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   /// screen.
   String? _openGroupId;
 
+  /// Portions per variant and group, and the food eaten outside the plan.
+  late Map<String, Map<String, PlanPortion>> _portionsByVariant;
+  late List<PlanExtra> _extras;
+
+  /// Something outside the plan was seen and is not estimated yet.
+  late bool _offPlan;
+  late bool _refining;
+
   /// Last plan option chosen per variant/group: what a swap stands in for.
   final _referenceIds = <String, String>{};
 
@@ -141,12 +150,44 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                   g.id: List<String>.of(g.defaultOptionIds),
               },
     };
+    final saved = PlanDetail.decode(widget.editing?.planDetailJson);
+    _portionsByVariant = {
+      for (final v in widget.slot.variants)
+        v.id: v.id == _variantId ? {...saved.portions} : {},
+    };
+    _extras = [...saved.extras];
+    _offPlan = saved.offPlan;
+    _refining = widget.editing?.planRefining == true;
+    // The second analysis may land while the sheet is open.
+    final editing = widget.editing;
+    if (editing != null && editing.planRefining == true) {
+      ref.listenManual(mealByIdProvider(editing.id), (_, next) {
+        final meal = next.valueOrNull;
+        if (meal != null && meal.planRefining != true) _adoptRefinement(meal);
+      }, fireImmediately: true);
+    }
     for (final g in _activeVariant.groups) {
       final id = _activeSelection[g.id]?.firstOrNull;
       if (id != null && !isSwapId(id)) {
         _referenceIds['${_activeVariant.id}/${g.id}'] = id;
       }
     }
+  }
+
+  /// Takes in what the analysis found, keeping what the user already changed.
+  void _adoptRefinement(Meal meal) {
+    final found = PlanDetail.decode(meal.planDetailJson);
+    final portions = _portionsByVariant[meal.planVariantId];
+    setState(() {
+      if (portions != null) {
+        for (final MapEntry(:key, :value) in found.portions.entries) {
+          if (portions[key]?.basis == PortionBasis.photo) portions[key] = value;
+        }
+      }
+      if (_extras.isEmpty) _extras = [...found.extras];
+      _refining = false;
+      _offPlan = _offPlan && found.offPlan;
+    });
   }
 
   /// The plan plus the swaps chosen in the variant on screen.
@@ -190,6 +231,19 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   Map<String, List<String>> get _activeSelection =>
       _selectionsByVariant[_activeVariant.id]!;
 
+  Map<String, PlanPortion> get _activePortions =>
+      _portionsByVariant[_activeVariant.id]!;
+
+  /// What would be saved: portions of groups left empty are dropped.
+  PlanDetail get _detail => PlanDetail(
+    portions: {
+      for (final MapEntry(:key, :value) in _activePortions.entries)
+        if (_activeSelection[key]?.isNotEmpty ?? false) key: value,
+    },
+    extras: _extras,
+    offPlan: _offPlan,
+  );
+
   /// Correcting a meal already recorded, as opposed to an AI suggestion.
   bool get _isEditingRecord => widget.editing?.planFollowed ?? false;
 
@@ -206,6 +260,12 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   void _choose(PlanGroup group, String? optionId) {
     HapticFeedback.selectionClick();
     setState(() {
+      // Another food, another portion.
+      if (_activeSelection[group.id]?.firstOrNull != optionId) {
+        _activePortions.remove(group.id);
+        // The new choice may well be the food that did not fit the plan.
+        _offPlan = false;
+      }
       _activeSelection[group.id] = optionId == null ? [] : [optionId];
       if (optionId != null && !isSwapId(optionId)) {
         _referenceIds['${_activeVariant.id}/${group.id}'] = optionId;
@@ -283,6 +343,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               variantId: _activeVariant.id,
               selection: _activeSelection,
               eatenAt: _eatenAt,
+              detail: _detail,
             );
         if (mounted) Navigator.of(context).pop(true);
         return;
@@ -295,6 +356,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
             variantId: _activeVariant.id,
             selection: _activeSelection,
             eatenAt: _eatenAt,
+            detail: _detail,
           );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
@@ -452,11 +514,13 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
 
     final variant = _activeVariant;
     final swapped = _planWithSwaps;
-    final totals = computeSelectionTotals(
+    final shownVariant =
+        swapped.slotById(widget.slot.id)?.variantById(variant.id) ?? variant;
+    final estimate = computePlanMeal(
       plan: swapped,
-      variant:
-          swapped.slotById(widget.slot.id)?.variantById(variant.id) ?? variant,
+      variant: shownVariant,
       selection: _activeSelection,
+      detail: _detail,
     );
 
     return DraggableScrollableSheet(
@@ -551,7 +615,37 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                           : group.id,
                     ),
                     onChoose: (id) => _choose(group, id),
+                    footer: _portionMenu(
+                      shownVariant.groupById(group.id) ?? group,
+                      textSub: textSub,
+                    ),
                   ),
+                if (_extras.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Fora do plano',
+                    style: GemaTextStyles.caption.copyWith(color: textSub),
+                  ),
+                  for (final extra in _extras)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: PlanExtraRow(
+                        extra: extra,
+                        onRemove: () => setState(
+                          () => _extras = [..._extras]..remove(extra),
+                        ),
+                      ),
+                    ),
+                ],
+                if (_offPlan) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _refining
+                        ? 'Conferindo itens fora do plano…'
+                        : offPlanUnknownText,
+                    style: GemaTextStyles.body.copyWith(color: textSub),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 for (final note in [
                   ...widget.slot.notes,
@@ -571,14 +665,75 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               ],
             ),
           ),
-          _buildFooter(isDark: isDark, totals: totals),
+          _buildFooter(isDark: isDark, estimate: estimate),
         ],
       ),
     );
   }
 
+  /// One button per eaten group, not chips, to keep the sheet short.
+  Widget _portionMenu(PlanGroup group, {required Color textSub}) {
+    final options = selectedInGroup(group, _activeSelection);
+    if (options.isEmpty) return const SizedBox.shrink();
+
+    final portion = _activePortions[group.id];
+    final label = portion?.basis == PortionBasis.weighed
+        ? 'pesei ${formatGrams(portion!.grams!)} g'
+        : portionLevelLabels[portion?.level ?? PortionLevel.planned]!
+              .toLowerCase();
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: PopupMenuButton<String>(
+        tooltip: 'Mudar a porção de ${group.label}',
+        initialValue: portion?.basis == PortionBasis.weighed
+            ? 'weighed'
+            : (portion?.level ?? PortionLevel.planned).name,
+        onSelected: (value) async {
+          var chosen = value == 'weighed'
+              ? null
+              : PlanPortion(level: PortionLevel.values.byName(value));
+          if (chosen == null) {
+            final grams = await showWeighedDialog(
+              context,
+              food: options.map((o) => o.label).join(' + '),
+              plannedGrams: plannedGrams(options),
+            );
+            if (grams != null) chosen = PlanPortion.weighed(grams);
+          }
+          if (chosen == null || !mounted) return;
+          setState(() => _activePortions[group.id] = chosen!);
+        },
+        itemBuilder: (_) => [
+          for (final MapEntry(:key, :value) in portionLevelLabels.entries)
+            PopupMenuItem(value: key.name, child: Text(value)),
+          const PopupMenuItem(value: 'weighed', child: Text('Pesei…')),
+        ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    'Porção: $label',
+                    style: GemaTextStyles.label.copyWith(color: textSub),
+                  ),
+                ),
+                Icon(Icons.arrow_drop_down, color: textSub),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Always visible, so a reminder leads to a recorded meal without scrolling.
-  Widget _buildFooter({required bool isDark, required PlanTotals totals}) {
+  Widget _buildFooter({required bool isDark, required PlanEstimate estimate}) {
+    final totals = estimate.point;
     final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
     final registerButton = ElevatedButton(
       onPressed: _saving || !_hasAnySelection ? null : _register,
@@ -649,6 +804,17 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                 'Selecione pelo menos um item para registrar.',
                 style: GemaTextStyles.body.copyWith(color: textSub),
                 textAlign: TextAlign.center,
+              ),
+            if (_hasAnySelection && estimate.min.kcal != estimate.max.kcal)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  kcalRangeText(estimate.min.kcal, estimate.max.kcal),
+                  style: GemaTextStyles.micro.copyWith(
+                    color: textSub,
+                    letterSpacing: 0,
+                  ),
+                ),
               ),
             const SizedBox(height: 12),
             if (widget.editing != null && !_isEditingRecord)

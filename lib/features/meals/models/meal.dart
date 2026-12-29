@@ -6,6 +6,10 @@ enum MealStatus { provisional, queued, processing, done, error }
 
 enum MealSource { aiPhoto, barcode, quickAdd, manual, plan }
 
+/// Sources whose kcal carry a range; day totals use it.
+bool hasKcalRange(Meal meal) =>
+    meal.source == MealSource.aiPhoto || meal.source == MealSource.plan;
+
 @collection
 class Meal {
   Id id = Isar.autoIncrement;
@@ -53,6 +57,8 @@ class Meal {
   String? planVariantId;
   String? planSelectionJson; // {"carbo":["pao"],"proteina":["ovos"]}
   bool? planFollowed; // true = opção do plano; false = comeu outra coisa
+  String? planDetailJson; // portions and extras, see PlanDetail
+  bool? planRefining; // true while the second analysis is owed
 
   late DateTime createdAt;
   late DateTime updatedAt;

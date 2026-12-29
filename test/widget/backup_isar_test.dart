@@ -87,6 +87,8 @@ Future<void> _seedAllNineCollections(Isar isar) async {
     ..planVariantId = 'padrao'
     ..planSelectionJson = '{"carbo":["pao"],"proteina":["ovos"]}'
     ..planFollowed = true
+    ..planDetailJson =
+        '{"portions":{"carbo":{"level":"more","basis":"stated"}}}'
     ..createdAt = DateTime(2026, 12, 28, 8, 15)
     ..updatedAt = DateTime(2026, 12, 28, 8, 20);
 
@@ -290,6 +292,8 @@ void main() {
         final first = rows.first as Map<String, dynamic>;
         expect(first.containsKey('id'), isTrue);
         for (final propName in schema.properties.keys) {
+          // Transient queue state: a restored meal owes no second analysis.
+          if (schema.name == 'Meal' && propName == 'planRefining') continue;
           expect(
             first.containsKey(propName),
             isTrue,
@@ -392,6 +396,10 @@ void main() {
       expect(meal.planVariantId, 'padrao');
       expect(meal.planSelectionJson, '{"carbo":["pao"],"proteina":["ovos"]}');
       expect(meal.planFollowed, isTrue);
+      expect(
+        meal.planDetailJson,
+        '{"portions":{"carbo":{"level":"more","basis":"stated"}}}',
+      );
       expect(meal.createdAt, DateTime(2026, 12, 28, 8, 15));
       expect(meal.updatedAt, DateTime(2026, 12, 28, 8, 20));
 

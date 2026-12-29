@@ -38,6 +38,7 @@ class _RecordingMealQueueNotifier extends MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
+    PlanDetail? detail,
   }) async {
     loggedSlots.add(slotId);
     return 88;
@@ -132,6 +133,67 @@ void main() {
       find.widgetWithText(ElevatedButton, 'Registrar'),
     );
     expect(registerBtn.onPressed, isNull);
+  });
+
+  testWidgets('the sheet portion menu changes the range and drops extras', (
+    tester,
+  ) async {
+    final doc = _sampleDoc();
+    final jantar = doc.slotById('jantar')!;
+    final meal = Meal()
+      ..id = 5
+      ..capturedAt = DateTime(2026, 12, 28, 18)
+      ..source = MealSource.aiPhoto
+      ..status = MealStatus.provisional
+      ..planDetailJson = const PlanDetail(
+        extras: [
+          PlanExtra(name: 'Bolo', kcalMin: 160, kcalMax: 280, kcalPoint: 200),
+        ],
+      ).encode();
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          clockProvider.overrideWithValue(() => DateTime(2026, 12, 28, 18, 15)),
+          mealQueueNotifierProvider.overrideWith(
+            () => _RecordingMealQueueNotifier(),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: PlanSlotSheet(
+              plan: doc,
+              slot: jantar,
+              initialSelection: defaultSelectionForVariant(
+                jantar.variants.first,
+              ),
+              alreadyLoggedToday: false,
+              editing: meal,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Frango 192 + folhas 12 + bolo 200.
+    expect(find.text('~404'), findsOneWidget);
+    expect(find.text('Bolo'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Remover Bolo'));
+    await tester.pumpAndSettle();
+    expect(find.text('~204'), findsOneWidget);
+
+    await tester.tap(find.text('Porção: no plano').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mais'));
+    await tester.pumpAndSettle();
+    // 192 × 1.35 + 12, frango ±15% and folhas ±10%.
+    expect(find.text('~271'), findsOneWidget);
+    expect(find.text('Porção: mais'), findsOneWidget);
+    expect(find.text('entre 231 e 311 kcal'), findsOneWidget);
   });
 
   testWidgets('swapping a food shows its effect and updates the meal', (

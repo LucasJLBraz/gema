@@ -7,12 +7,14 @@ import 'package:http/http.dart' as http;
 
 import 'package:gema/core/db/database.dart' as db;
 import 'package:gema/core/gemini/gemini_service.dart';
+import 'package:gema/core/gemini/plan_refine_service.dart';
 import 'package:gema/features/meals/models/meal.dart';
 import 'package:gema/features/meals/providers/meal_provider.dart';
 import 'package:gema/features/meals/services/queue_processor.dart';
 import 'package:gema/features/plan/logic/plan_logic.dart';
 import 'package:gema/features/plan/logic/plan_parser.dart';
 import 'package:gema/features/plan/logic/plan_recognition.dart';
+import 'package:gema/features/plan/models/meal_plan.dart';
 
 import '../helpers/isar_test_helper.dart';
 
@@ -43,7 +45,7 @@ final _plan = parsePlanJson(
   File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
 ).doc!;
 
-PlanMatch _breakfastMatch() {
+PlanMatch _breakfastMatch({bool offPlan = false}) {
   final slot = _plan.slotById('cafe')!;
   return PlanMatch(
     plan: _plan,
@@ -54,8 +56,18 @@ PlanMatch _breakfastMatch() {
       'proteina': ['ovos'],
     },
     confidence: 0.9,
+    portions: const {
+      'carbo': PlanPortion(basis: PortionBasis.photo),
+      'proteina': PlanPortion(basis: PortionBasis.photo),
+    },
+    offPlan: offPlan,
   );
 }
+
+const _refinement = PlanRefinement(
+  grams: {'carbo': 80, 'proteina': 100},
+  extras: [PlanExtra(name: 'Bolo', kcalMin: 160, kcalMax: 280, kcalPoint: 200)],
+);
 
 void main() {
   late Directory tempDir;
@@ -63,6 +75,7 @@ void main() {
   late MealQueueNotifier notifier;
   var estimates = 0;
   var planChecks = 0;
+  var refines = 0;
 
   setUpAll(ensureIsarCoreInitialized);
 
@@ -72,6 +85,7 @@ void main() {
     notifier = container.read(mealQueueNotifierProvider.notifier);
     estimates = 0;
     planChecks = 0;
+    refines = 0;
   });
 
   tearDown(() async {
@@ -82,6 +96,7 @@ void main() {
   QueueProcessor startQueue({
     Future<PlanMatch?> Function()? recognize,
     Future<GeminiResult> Function()? estimate,
+    Future<PlanRefinement> Function()? refine,
   }) {
     final queue = QueueProcessor.forTest(
       isarProvider: () => db.isar,
@@ -90,6 +105,19 @@ void main() {
         planChecks++;
         return recognize?.call();
       },
+      planRefiner:
+          ({
+            required apiKey,
+            required components,
+            required photoPath,
+            required userNote,
+            required retryCount,
+          }) async {
+            refines++;
+            expect(userNote, 'pão com ovo');
+            expect(components.map((c) => c.id), ['carbo', 'proteina']);
+            return refine == null ? _refinement : refine();
+          },
       mealEstimator:
           ({
             required apiKey,
@@ -117,6 +145,241 @@ void main() {
     userNote: 'pão com ovo',
     capturedAt: DateTime(2026, 12, 28, 8, 15),
   );
+
+  Future<void> seedPlan() => db.isar.writeTxn(
+    () => db.isar.mealPlans.put(
+      MealPlan()
+        ..planId = _plan.planId
+        ..revision = _plan.revision
+        ..name = _plan.name
+        ..schemaVersion = _plan.schemaVersion
+        ..sourceJson = File(
+          'test/fixtures/meal_plan_sample.json',
+        ).readAsStringSync()
+        ..importedAt = DateTime(2026, 12, 28)
+        ..isActive = true,
+    ),
+  );
+
+  Future<Meal> waitRefined(int id) => db.isar.meals
+      .watchObject(id, fireImmediately: true)
+      .firstWhere(
+        (m) =>
+            m != null &&
+            m.status != MealStatus.queued &&
+            m.status != MealStatus.processing &&
+            m.planRefining != true,
+      )
+      .timeout(const Duration(seconds: 5))
+      .then((m) => m!);
+
+  Future<void> drain(QueueProcessor queue) async {
+    queue.stop();
+    await queue.pauseAndDrain();
+  }
+
+  group('second analysis', () {
+    setUp(seedPlan);
+
+    Future<PlanMatch?> offPlan() async => _breakfastMatch(offPlan: true);
+
+    test('fills portions and extras of the suggestion', () async {
+      final id = await photoMeal();
+      startQueue(
+        recognize: offPlan,
+        refine: () async {
+          final shown = (await db.isar.meals.get(id))!;
+          // The card is already up, with the planned totals.
+          expect(isPlanSuggestion(shown), isTrue);
+          expect((shown.planRefining, shown.kcalPoint), (true, 296));
+          return _refinement;
+        },
+      );
+
+      final meal = await waitRefined(id);
+      final detail = PlanDetail.decode(meal.planDetailJson);
+      expect(meal.status, MealStatus.provisional);
+      expect(detail.offPlan, isFalse);
+      expect(detail.note, isNull);
+      expect(detail.portions['carbo']!.level, PortionLevel.more);
+      expect(detail.portions['proteina']!.level, PortionLevel.planned);
+      expect(detail.extras.single.name, 'Bolo');
+      // 150 × 1.35 + 146 + 200.
+      expect(meal.kcalPoint, 549);
+      expect((refines, estimates), (1, 0));
+    });
+
+    test('keeps a portion the user corrected meanwhile', () async {
+      final id = await photoMeal();
+      startQueue(
+        recognize: offPlan,
+        refine: () async {
+          await notifier.updatePlanDetail(
+            id,
+            _plan,
+            (d) => d.withPortion('carbo', const PlanPortion.weighed(25)),
+          );
+          return _refinement;
+        },
+      );
+
+      final meal = await waitRefined(id);
+      final detail = PlanDetail.decode(meal.planDetailJson);
+      expect(detail.portions['carbo']!.grams, 25);
+      expect(detail.extras, hasLength(1));
+      expect(meal.kcalPoint, 75 + 146 + 200);
+    });
+
+    test('rewrites a suggestion confirmed as is', () async {
+      final id = await photoMeal();
+      final eatenAt = DateTime(2026, 12, 28, 8, 15);
+      startQueue(
+        recognize: offPlan,
+        refine: () async {
+          await notifier.savePlanMeal(
+            id,
+            plan: _plan,
+            slotId: 'cafe',
+            variantId: 'padrao',
+            selection: _breakfastMatch().selection,
+            eatenAt: eatenAt,
+          );
+          return _refinement;
+        },
+      );
+
+      final meal = await waitRefined(id);
+      expect((meal.status, meal.source), (MealStatus.done, MealSource.plan));
+      expect(meal.capturedAt, eatenAt);
+      expect(meal.kcalPoint, 549);
+      await meal.components.load();
+      expect(meal.components.map((c) => c.name), contains('Bolo'));
+      expect(await db.isar.mealComponents.count(), 3);
+    });
+
+    test('is discarded after a rejection', () async {
+      final id = await photoMeal();
+      startQueue(
+        recognize: offPlan,
+        refine: () async {
+          await notifier.rejectPlanSuggestion(id);
+          return _refinement;
+        },
+      );
+
+      final meal = await waitFor(id, MealStatus.done);
+      expect(meal.kcalPoint, 450);
+      expect(meal.planDetailJson, isNull);
+      expect(meal.planRefining, isNull);
+    });
+
+    test('is discarded after an edit on the sheet', () async {
+      final id = await photoMeal();
+      final queue = startQueue(
+        recognize: offPlan,
+        refine: () async {
+          await notifier.savePlanMeal(
+            id,
+            plan: _plan,
+            slotId: 'cafe',
+            variantId: 'padrao',
+            selection: const {
+              'carbo': ['pao'],
+            },
+            eatenAt: DateTime(2026, 12, 28, 8, 15),
+            detail: PlanDetail.empty,
+          );
+          return _refinement;
+        },
+      );
+      while (refines == 0 || queue.isRunning) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      final meal = (await db.isar.meals.get(id))!;
+      expect((meal.kcalPoint, meal.planRefining), (150, null));
+      expect(meal.planDetailJson, isNull);
+    });
+
+    test('a failure keeps the suggestion and says it is incomplete', () async {
+      final id = await photoMeal();
+      startQueue(
+        recognize: offPlan,
+        refine: () async => throw const GeminiApiException('400'),
+      );
+
+      final meal = await waitRefined(id);
+      expect(meal.status, MealStatus.provisional);
+      expect(meal.kcalPoint, 296);
+      expect(PlanDetail.decode(meal.planDetailJson).offPlan, isTrue);
+      expect(refines, 1);
+    });
+
+    test('rate limits give up after the same budget as estimates', () async {
+      final id = await photoMeal();
+      startQueue(
+        recognize: offPlan,
+        refine: () async => throw const GeminiRateLimitException(0),
+      );
+
+      expect((await waitRefined(id)).status, MealStatus.provisional);
+      expect(refines, 8);
+    });
+
+    test('a new meal does not wait for its pause', () async {
+      await photoMeal();
+      startQueue(
+        recognize: () async =>
+            planChecks == 1 ? _breakfastMatch(offPlan: true) : null,
+        refine: () async => refines == 1
+            ? throw const GeminiRateLimitException(100)
+            : _refinement,
+      );
+      while (refines == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      final next = await photoMeal();
+      expect((await waitFor(next, MealStatus.done)).kcalPoint, 450);
+    });
+
+    test('waits for the connection, then resumes after a restart', () async {
+      final id = await photoMeal();
+      final first = startQueue(
+        recognize: offPlan,
+        refine: () async => throw http.ClientException('offline'),
+      );
+      while (refines < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await drain(first);
+      expect((await db.isar.meals.get(id))!.planRefining, isTrue);
+
+      startQueue();
+      final meal = await waitRefined(id);
+      expect(PlanDetail.decode(meal.planDetailJson).extras, hasLength(1));
+    });
+
+    test('a doubtful portion without a photo needs no second look', () async {
+      final id = await photoMeal();
+      final match = _breakfastMatch();
+      startQueue(
+        recognize: () async => PlanMatch(
+          plan: match.plan,
+          slot: match.slot,
+          variant: match.variant,
+          selection: match.selection,
+          confidence: match.confidence,
+          portions: match.portions,
+          portionDoubt: true,
+        ),
+      );
+
+      final meal = await waitFor(id, MealStatus.provisional);
+      expect(meal.planRefining, isNull);
+      expect(refines, 0);
+    });
+  });
 
   test('a plan match waits for the user and skips the estimate', () async {
     final id = await photoMeal();

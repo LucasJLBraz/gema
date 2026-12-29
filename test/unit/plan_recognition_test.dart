@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:gema/features/plan/logic/plan_parser.dart';
+import 'package:gema/features/plan/logic/plan_portions.dart';
 import 'package:gema/features/plan/logic/plan_recognition.dart';
 import 'package:gema/features/plan/models/meal_plan.dart';
 
@@ -33,21 +34,34 @@ void main() {
   final morning = DateTime(2026, 12, 28, 8, 20);
   final evening = DateTime(2026, 12, 28, 18, 30);
 
-  test('builds one valid question per group plus one per variant', () {
+  test('builds two questions per group plus one per variant', () {
     final questions = buildPlanQuestions(_plan);
 
     expect(
       questions.keys,
       unorderedEquals([
-        's0v0g0',
-        's0v0g1',
+        for (final group in [
+          's0v0g0',
+          's0v0g1',
+          's1v0g0',
+          's1v0g1',
+          's1v1g0',
+        ]) ...[group, '${group}p'],
         's0v0',
-        's1v0g0',
-        's1v0g1',
         's1v0',
-        's1v1g0',
         's1v1',
       ]),
+    );
+    final portion = questions['s0v0g1p'] as Map;
+    expect((portion['criteria'] as Map).keys, [
+      'less',
+      'planned',
+      'more',
+      'unclear',
+    ]);
+    expect(
+      portion['instructions'],
+      contains('Ovos: 2 ovos (100 g); Frango: 2 colheres (30 g)'),
     );
     final protein = questions['s0v0g1'] as Map;
     expect(protein['type'], 'choice');
@@ -76,18 +90,91 @@ void main() {
     expect(match.confidence, closeTo(0.9, 1e-9));
   });
 
-  test('food outside the plan blocks the match', () {
+  test('food outside the plan gives a partial match', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: morning,
+      answers: _nothing()
+        ..['s0v0g0'] = _choice('o0')
+        ..['s0v0g1'] = _choice('o0', 0.9)
+        ..['s0v0'] = _covered(0.3),
+    )!;
+
+    expect(match.offPlan, isTrue);
+    expect(match.confidence, closeTo(0.9, 1e-9));
+    expect(match.portionDoubt, isFalse);
+  });
+
+  test('half of the required groups is not enough for a partial match', () {
     expect(
       interpretPlanAnswers(
         plan: _plan,
         eatenAt: morning,
         answers: _nothing()
           ..['s0v0g0'] = _choice('o0')
-          ..['s0v0g1'] = _choice('o0')
           ..['s0v0'] = _covered(0.3),
       ),
       isNull,
     );
+  });
+
+  test('a full match beats a partial one in the same slot', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: evening,
+      answers: _nothing()
+        ..['s1v0g0'] = _choice('o0')
+        ..['s1v0g1'] = _choice('o0')
+        ..['s1v0'] = _covered(0.3)
+        ..['s1v1g0'] = _choice('o0', 0.6)
+        ..['s1v1'] = _covered(0.6),
+    )!;
+
+    expect((match.variant.id, match.offPlan), ('lanche', false));
+  });
+
+  test('portion answers set the level or leave a doubt', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: morning,
+      answers: _nothing()
+        ..['s0v0g0'] = _choice('o0')
+        ..['s0v0g0p'] = {
+          'type': 'choice',
+          'probabilities': {'more': 0.7, 'planned': 0.3},
+        }
+        ..['s0v0g1'] = _choice('o0')
+        ..['s0v0g1p'] = {
+          'type': 'choice',
+          'probabilities': {'unclear': 0.8, 'less': 0.2},
+        }
+        ..['s0v0'] = _covered(),
+    )!;
+
+    expect(match.portions['carbo']!.level, PortionLevel.more);
+    expect(match.portions['proteina']!.level, PortionLevel.planned);
+    expect(match.portions.values.map((p) => p.basis).toSet(), {
+      PortionBasis.photo,
+    });
+    expect(match.portionDoubt, isTrue);
+  });
+
+  test('a missing or malformed portion answer is planned without doubt', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: morning,
+      answers: _nothing()
+        ..['s0v0g0'] = _choice('o0')
+        ..['s0v0g0p'] = 'garbage'
+        ..['s0v0g1'] = _choice('o0')
+        ..remove('s0v0g1p')
+        ..['s0v0'] = _covered(),
+    )!;
+
+    expect(match.portions.values.map((p) => p.level).toSet(), {
+      PortionLevel.planned,
+    });
+    expect(match.portionDoubt, isFalse);
   });
 
   test('hesitation between options blocks the match', () {

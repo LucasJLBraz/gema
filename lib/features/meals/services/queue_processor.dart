@@ -10,10 +10,13 @@ import '../../../core/db/database.dart';
 import '../../../core/gemini/api_key_storage.dart' as gemini;
 import '../../../core/gemini/decision_service.dart';
 import '../../../core/gemini/gemini_service.dart' as gemini;
+import '../../../core/gemini/plan_refine_service.dart';
 import '../../../core/utils/text_normalization.dart';
 import '../../plan/logic/active_plan_loader.dart';
 import '../../plan/logic/plan_logic.dart';
 import '../../plan/logic/plan_recognition.dart';
+import '../../plan/models/meal_plan.dart';
+import '../logic/plan_meal_store.dart';
 import '../models/meal.dart';
 
 typedef ApiKeyLoader = Future<String?> Function();
@@ -32,6 +35,15 @@ typedef PlanRecognizer =
       required Meal meal,
     });
 
+typedef PlanRefiner =
+    Future<PlanRefinement> Function({
+      required String apiKey,
+      required List<PlanRefineComponent> components,
+      required String? photoPath,
+      required String userNote,
+      required int retryCount,
+    });
+
 /// Singleton that watches Isar for queued meals and processes them
 /// automatically in the foreground. Start once from main().
 ///
@@ -39,19 +51,25 @@ typedef PlanRecognizer =
 /// A meal first goes through the plan check (Gemini Decision 2). A match stops
 /// at [MealStatus.provisional] until the user confirms it. Anything else gets
 /// the generative estimate and ends at [MealStatus.done].
+///
+/// A match that holds off-plan food or an unsure portion gets a second, slower
+/// analysis (`planRefining`) once no meal is queued. It never changes the meal's
+/// status.
 class QueueProcessor {
   QueueProcessor._({
     Isar Function()? isarProvider,
     ApiKeyLoader? apiKeyLoader,
     MealEstimator? mealEstimator,
     PlanRecognizer? planRecognizer,
+    PlanRefiner? planRefiner,
     this.interCallDelay = const Duration(seconds: 5),
     this.offlineRetryDelay = const Duration(seconds: 30),
     this.planMatchDelay = const Duration(seconds: 1),
   }) : _isarProvider = isarProvider ?? _defaultIsar,
        _apiKeyLoader = apiKeyLoader ?? gemini.loadApiKey,
        _mealEstimator = mealEstimator ?? _defaultMealEstimator,
-       _planRecognizer = planRecognizer ?? _defaultPlanRecognizer;
+       _planRecognizer = planRecognizer ?? _defaultPlanRecognizer,
+       _planRefiner = planRefiner ?? _defaultPlanRefiner;
 
   @visibleForTesting
   factory QueueProcessor.forTest({
@@ -59,6 +77,7 @@ class QueueProcessor {
     ApiKeyLoader? apiKeyLoader,
     MealEstimator? mealEstimator,
     PlanRecognizer? planRecognizer,
+    PlanRefiner? planRefiner,
     Duration interCallDelay = Duration.zero,
     Duration offlineRetryDelay = const Duration(milliseconds: 10),
   }) => QueueProcessor._(
@@ -66,6 +85,7 @@ class QueueProcessor {
     apiKeyLoader: apiKeyLoader,
     mealEstimator: mealEstimator,
     planRecognizer: planRecognizer,
+    planRefiner: planRefiner,
     interCallDelay: interCallDelay,
     offlineRetryDelay: offlineRetryDelay,
     planMatchDelay: Duration.zero,
@@ -85,6 +105,22 @@ class QueueProcessor {
   }) {
     return gemini.estimateMeal(
       apiKey: apiKey,
+      photoPath: photoPath,
+      userNote: userNote,
+      retryCount: retryCount,
+    );
+  }
+
+  static Future<PlanRefinement> _defaultPlanRefiner({
+    required String apiKey,
+    required List<PlanRefineComponent> components,
+    required String? photoPath,
+    required String userNote,
+    required int retryCount,
+  }) {
+    return refinePlanMeal(
+      apiKey: apiKey,
+      components: components,
       photoPath: photoPath,
       userNote: userNote,
       retryCount: retryCount,
@@ -135,12 +171,14 @@ class QueueProcessor {
   final ApiKeyLoader _apiKeyLoader;
   final MealEstimator _mealEstimator;
   final PlanRecognizer _planRecognizer;
+  final PlanRefiner _planRefiner;
   final Duration interCallDelay;
   final Duration offlineRetryDelay;
   final Duration planMatchDelay;
 
   bool _running = false;
   bool _wakeup = false;
+  bool _refining = false;
   bool _paused = false;
   int _epoch = 0;
   Future<void>? _activeRun;
@@ -161,6 +199,8 @@ class QueueProcessor {
           if (_running) {
             // The run may already be past its last query.
             _wakeup = true;
+            // A new meal never waits for the pause of a second analysis.
+            if (_refining) _cancelDelay();
           } else {
             _startRun();
           }
@@ -215,6 +255,8 @@ class QueueProcessor {
 
   Future<void> _interruptibleDelay(Duration duration, int runEpoch) async {
     if (duration <= Duration.zero || _paused || _epoch != runEpoch) return;
+    // A meal was queued during the second analysis' request.
+    if (_refining && _wakeup) return;
     final completer = Completer<void>();
     _delayCancel = completer;
     try {
@@ -237,6 +279,9 @@ class QueueProcessor {
     debugPrint('[QueueProcessor] starting run');
     // Kept apart from `retryCount`, so rate limits do not eat this budget.
     final timeouts = <int, int>{};
+    // Second analyses have their own budgets.
+    final refineTimeouts = <int, int>{};
+    final refineRateLimits = <int, int>{};
 
     try {
       await _requeueOrphans(db);
@@ -247,7 +292,23 @@ class QueueProcessor {
             .statusEqualTo(MealStatus.queued)
             .sortByCreatedAt()
             .findAll();
-        if (queued.isEmpty || _paused || _epoch != runEpoch) break;
+        if (_paused || _epoch != runEpoch) break;
+        if (queued.isEmpty) {
+          _refining = true;
+          final bool refined;
+          try {
+            refined = await _refineNext(
+              db,
+              runEpoch,
+              refineTimeouts,
+              refineRateLimits,
+            );
+          } finally {
+            _refining = false;
+          }
+          if (!refined) break;
+          continue;
+        }
 
         final meal = queued.first;
 
@@ -440,12 +501,20 @@ class QueueProcessor {
   /// Stores [match] as an unconfirmed suggestion (see [isPlanSuggestion]).
   /// The user's note is kept so a rejected match can still use it.
   Future<void> _applyPlanMatch(Isar db, Meal meal, PlanMatch match) async {
-    final totals = computeSelectionTotals(
+    // A second look only helps with a doubtful portion when there is a photo.
+    final refine =
+        match.offPlan || (match.portionDoubt && meal.photoPath != null);
+    applyPlanDetail(
+      meal,
       plan: match.plan,
       variant: match.variant,
       selection: match.selection,
+      detail: PlanDetail(
+        portions: match.portions,
+        offPlan: match.offPlan,
+        note: refine ? meal.userNote : null,
+      ),
     );
-    setExactTotals(meal, totals);
     await _putIfPresent(
       db,
       meal
@@ -454,9 +523,204 @@ class QueueProcessor {
         ..planSlotId = match.slot.id
         ..planVariantId = match.variant.id
         ..planSelectionJson = jsonEncode(match.selection)
-        ..status = MealStatus.provisional
-        ..updatedAt = DateTime.now(),
+        ..planRefining = refine ? true : null
+        ..status = MealStatus.provisional,
     );
+  }
+
+  /// Runs the second analysis of one plan meal that is owed one. Returns false
+  /// when there is none (or the run was paused), which ends the run.
+  Future<bool> _refineNext(
+    Isar db,
+    int runEpoch,
+    Map<int, int> timeouts,
+    Map<int, int> rateLimits,
+  ) async {
+    bool stopped() => _paused || _epoch != runEpoch;
+
+    final meal = await db.meals
+        .filter()
+        .planRefiningEqualTo(true)
+        .sortByCreatedAt()
+        .findFirst();
+    if (meal == null || stopped()) return false;
+
+    try {
+      final apiKey = await _apiKeyLoader();
+      final plan = await loadActivePlanDoc(db);
+      final variant = plan == null || plan.ref != meal.planRef
+          ? null
+          : plan
+                .slotById(meal.planSlotId ?? '')
+                ?.variantById(meal.planVariantId ?? '');
+      if (stopped()) return false;
+      if (apiKey == null || apiKey.isEmpty || variant == null) {
+        await _endRefining(db, meal.id, runEpoch);
+        return true;
+      }
+
+      debugPrint('[QueueProcessor] refining meal ${meal.id}');
+      final refinement = await _planRefiner(
+        apiKey: apiKey,
+        components: _refineComponents(plan!, variant, meal),
+        photoPath: meal.photoPath,
+        userNote: PlanDetail.decode(meal.planDetailJson).note ?? '',
+        retryCount: rateLimits[meal.id] ?? 0,
+      );
+      if (stopped()) return false;
+
+      await _applyRefinement(db, meal, refinement, runEpoch);
+      await _interruptibleDelay(interCallDelay, runEpoch);
+    } on gemini.GeminiRateLimitException catch (e) {
+      if (stopped()) return false;
+      final count = rateLimits[meal.id] = (rateLimits[meal.id] ?? 0) + 1;
+      if (count >= _maxRateLimits) {
+        await _endRefining(db, meal.id, runEpoch);
+      } else {
+        await _interruptibleDelay(
+          Duration(seconds: e.retryAfterSeconds),
+          runEpoch,
+        );
+      }
+    } on http.ClientException {
+      await _interruptibleDelay(offlineRetryDelay, runEpoch);
+    } on SocketException {
+      await _interruptibleDelay(offlineRetryDelay, runEpoch);
+    } on TimeoutException {
+      if (stopped()) return false;
+      final count = timeouts[meal.id] = (timeouts[meal.id] ?? 0) + 1;
+      if (count > _maxTimeouts) {
+        await _endRefining(db, meal.id, runEpoch);
+      } else {
+        await _interruptibleDelay(offlineRetryDelay, runEpoch);
+      }
+    } catch (e) {
+      if (stopped()) return false;
+      debugPrint('[QueueProcessor] refine failed for meal ${meal.id}: $e');
+      await _endRefining(db, meal.id, runEpoch);
+    }
+    return !stopped();
+  }
+
+  List<PlanRefineComponent> _refineComponents(
+    PlanDoc plan,
+    PlanVariant variant,
+    Meal meal,
+  ) {
+    final selection = decodePlanSelection(meal.planSelectionJson);
+    final components = <PlanRefineComponent>[];
+    for (final group in variant.groups) {
+      final options = selectedInGroup(group, selection);
+      if (options.isEmpty) continue;
+      components.add((
+        id: group.id,
+        names: {
+          for (final option in options) ...[
+            option.label,
+            for (final item in option.items) plan.foods[item.foodId]?.name,
+          ],
+        }.whereType<String>().toList(),
+        grams: plannedGrams(options),
+      ));
+    }
+    return components;
+  }
+
+  /// Gives up on the second analysis. `offPlan` stays, so the card can say so.
+  Future<void> _endRefining(Isar db, int mealId, int runEpoch) =>
+      db.writeTxn(() async {
+        if (_paused || _epoch != runEpoch) return;
+        final stored = await db.meals.get(mealId);
+        if (stored == null || stored.planRefining != true) return;
+        final detail = PlanDetail.decode(stored.planDetailJson);
+        stored
+          ..planRefining = null
+          ..planDetailJson = PlanDetail(
+            portions: detail.portions,
+            extras: detail.extras,
+            offPlan: detail.offPlan,
+          ).encode();
+        await db.meals.put(stored);
+      });
+
+  /// Writes [refinement] on the meal as it is now: still a suggestion, or
+  /// confirmed as is. Portions the user corrected are kept.
+  Future<void> _applyRefinement(
+    Isar db,
+    Meal before,
+    PlanRefinement refinement,
+    int runEpoch,
+  ) async {
+    // Read again: the plan may have changed during the request.
+    final plan = await loadActivePlanDoc(db);
+    await db.writeTxn(() async {
+      if (_paused || _epoch != runEpoch) return;
+      final meal = await db.meals.get(before.id);
+      if (meal == null || meal.planRefining != true) return;
+      meal.planRefining = null;
+
+      final isRecord =
+          meal.status == MealStatus.done &&
+          meal.source == MealSource.plan &&
+          meal.planFollowed == true;
+      final variant = plan
+          ?.slotById(meal.planSlotId ?? '')
+          ?.variantById(meal.planVariantId ?? '');
+      if (!(isPlanSuggestion(meal) || isRecord) ||
+          meal.userEditedKcal ||
+          plan == null ||
+          plan.ref != meal.planRef ||
+          variant == null ||
+          meal.planVariantId != before.planVariantId ||
+          meal.planSelectionJson != before.planSelectionJson) {
+        await db.meals.put(meal);
+        return;
+      }
+
+      final selection = decodePlanSelection(meal.planSelectionJson);
+      final stored = PlanDetail.decode(meal.planDetailJson);
+      final portions = {...stored.portions};
+      for (final group in variant.groups) {
+        final seen = refinement.grams[group.id];
+        if (seen == null || portions[group.id]?.basis != PortionBasis.photo) {
+          continue;
+        }
+        final planned = plannedGrams(selectedInGroup(group, selection));
+        if (planned <= 0) continue;
+        final ratio = seen / planned;
+        portions[group.id] = PlanPortion(
+          level: ratio < 0.8
+              ? PortionLevel.less
+              : ratio > 1.2
+              ? PortionLevel.more
+              : PortionLevel.planned,
+          basis: PortionBasis.photo,
+        );
+      }
+      final detail = PlanDetail(portions: portions, extras: refinement.extras);
+
+      if (isRecord) {
+        final components = fillPlanMeal(
+          meal,
+          plan: plan,
+          slotId: meal.planSlotId!,
+          variantId: variant.id,
+          selection: selection,
+          eatenAt: meal.capturedAt,
+          detail: detail,
+        );
+        await storePlanMeal(db, meal, components);
+      } else {
+        applyPlanDetail(
+          meal,
+          plan: plan,
+          variant: variant,
+          selection: selection,
+          detail: detail,
+        );
+        await db.meals.put(meal);
+      }
+    });
   }
 
   Future<void> _applyResult(

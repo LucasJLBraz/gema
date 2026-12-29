@@ -948,6 +948,7 @@ Map<String, dynamic> _mealToMap(Meal m) => {
   'planVariantId': m.planVariantId,
   'planSelectionJson': m.planSelectionJson,
   'planFollowed': m.planFollowed,
+  'planDetailJson': m.planDetailJson,
   'createdAt': m.createdAt.toIso8601String(),
   'updatedAt': m.updatedAt.toIso8601String(),
 };
@@ -1147,6 +1148,7 @@ Meal? _parseMeal(Map<String, dynamic> m, String path, List<String> errors) {
     errors,
   );
   final planFollowed = _readOptionalBool(m, 'planFollowed', path, errors);
+  final planDetailJson = _readOptionalString(m, 'planDetailJson', path, errors);
   final createdAt = _readRequiredDate(m, 'createdAt', path, errors);
   final updatedAt = _readRequiredDate(m, 'updatedAt', path, errors);
 
@@ -1182,6 +1184,7 @@ Meal? _parseMeal(Map<String, dynamic> m, String path, List<String> errors) {
     ..planVariantId = planVariantId
     ..planSelectionJson = planSelectionJson
     ..planFollowed = planFollowed
+    ..planDetailJson = planDetailJson
     ..createdAt = createdAt!
     ..updatedAt = updatedAt!;
 }
@@ -1927,6 +1930,8 @@ Meal _cloneMeal(Meal m) => Meal()
   ..planVariantId = m.planVariantId
   ..planSelectionJson = m.planSelectionJson
   ..planFollowed = m.planFollowed
+  ..planDetailJson = m.planDetailJson
+  ..planRefining = m.planRefining
   ..createdAt = m.createdAt
   ..updatedAt = m.updatedAt;
 

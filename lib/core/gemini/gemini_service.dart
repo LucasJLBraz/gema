@@ -203,32 +203,35 @@ Future<GeminiResult> estimateMeal({
     throw const GeminiApiException('API key not configured');
   }
 
-  for (var i = 0; i < productionFallbackModels.length; i++) {
+  return withModelFallback(
+    (model) => callGemini(
+      systemPrompt: productionSystemPrompt,
+      responseSchema: productionResponseSchema,
+      model: model,
+      apiKey: apiKey,
+      photoPath: photoPath,
+      userNote: userNote,
+      retryCount: retryCount,
+      client: client,
+    ),
+  );
+}
+
+/// Runs [call] with each of [productionFallbackModels] in turn, moving on only
+/// when a model is gone (404).
+Future<T> withModelFallback<T>(Future<T> Function(String model) call) async {
+  for (var i = 0; ; i++) {
     final model = productionFallbackModels[i];
     try {
-      return await callGemini(
-        systemPrompt: productionSystemPrompt,
-        responseSchema: productionResponseSchema,
-        model: model,
-        apiKey: apiKey,
-        photoPath: photoPath,
-        userNote: userNote,
-        retryCount: retryCount,
-        client: client,
-      );
+      return await call(model);
     } on GeminiApiException catch (e) {
       final hasNext = i + 1 < productionFallbackModels.length;
-      if (e.statusCode == 404 && hasNext) {
-        developer.log(
-          '[Gemini] model $model returned 404 — falling back to ${productionFallbackModels[i + 1]}',
-        );
-        continue;
-      }
-      rethrow;
+      if (e.statusCode != 404 || !hasNext) rethrow;
+      developer.log(
+        '[Gemini] model $model returned 404 — falling back to ${productionFallbackModels[i + 1]}',
+      );
     }
   }
-
-  throw const GeminiApiException('No Gemini model available');
 }
 
 /// Named seam for the production prompt/schema choice, kept separate from
