@@ -17,6 +17,8 @@ import 'package:gema/features/reminders/models/reminder_settings.dart';
 import 'package:gema/features/reminders/providers/reminder_provider.dart';
 import 'package:gema/features/water/providers/water_provider.dart';
 
+import 'package:gema/features/meals/models/meal.dart';
+
 import '../helpers/isar_test_helper.dart';
 
 class FakeScheduledCall {
@@ -280,6 +282,22 @@ void main() {
       await container
           .read(mealQueueNotifierProvider.notifier)
           .deleteMeal(mealId);
+      await service.syncPlanReminders(now: fixedNow);
+      expect(adapter.pending.containsKey(10000), isTrue);
+
+      // An unconfirmed AI suggestion keeps the reminder
+      await db.isar.writeTxn(
+        () => db.isar.meals.put(
+          Meal()
+            ..capturedAt = fixedNow
+            ..source = MealSource.aiPhoto
+            ..status = MealStatus.provisional
+            ..planSlotId = cafe.id
+            ..planSelectionJson = '{}'
+            ..createdAt = fixedNow
+            ..updatedAt = fixedNow,
+        ),
+      );
       await service.syncPlanReminders(now: fixedNow);
       expect(adapter.pending.containsKey(10000), isTrue);
     },

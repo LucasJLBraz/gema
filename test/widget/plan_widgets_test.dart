@@ -220,7 +220,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          mealByIdProvider(55).overrideWith((ref) async => doneMeal),
+          mealByIdProvider(55).overrideWith((ref) => Stream.value(doneMeal)),
           mealQueueNotifierProvider.overrideWith(
             () => _RecordingMealQueueNotifier(),
           ),

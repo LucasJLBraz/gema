@@ -1,12 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:isar/isar.dart';
 
 import '../../../core/db/database.dart';
 import '../../../core/gemini/api_key_storage.dart' as gemini;
+import '../../../core/gemini/decision_service.dart';
 import '../../../core/gemini/gemini_service.dart' as gemini;
 import '../../../core/utils/text_normalization.dart';
+import '../../plan/logic/plan_logic.dart';
+import '../../plan/logic/plan_parser.dart';
+import '../../plan/logic/plan_recognition.dart';
+import '../../plan/models/meal_plan.dart';
 import '../models/meal.dart';
 
 typedef ApiKeyLoader = Future<String?> Function();
@@ -18,32 +26,55 @@ typedef MealEstimator =
       required int retryCount,
     });
 
+typedef PlanRecognizer =
+    Future<PlanMatch?> Function({
+      required Isar db,
+      required String apiKey,
+      required Meal meal,
+    });
+
 /// Singleton that watches Isar for queued meals and processes them
 /// automatically in the foreground. Start once from main().
+///
+/// It is the only caller of the AI: screens just watch the meal's status.
+/// A meal first goes through the plan check (Gemini Decision 2). A match stops
+/// at [MealStatus.provisional] until the user confirms it. Anything else gets
+/// the generative estimate and ends at [MealStatus.done].
 class QueueProcessor {
   QueueProcessor._({
     Isar Function()? isarProvider,
     ApiKeyLoader? apiKeyLoader,
     MealEstimator? mealEstimator,
+    PlanRecognizer? planRecognizer,
     this.interCallDelay = const Duration(seconds: 5),
+    this.offlineRetryDelay = const Duration(seconds: 30),
+    this.planMatchDelay = const Duration(seconds: 1),
   }) : _isarProvider = isarProvider ?? _defaultIsar,
        _apiKeyLoader = apiKeyLoader ?? gemini.loadApiKey,
-       _mealEstimator = mealEstimator ?? _defaultMealEstimator;
+       _mealEstimator = mealEstimator ?? _defaultMealEstimator,
+       _planRecognizer = planRecognizer ?? _defaultPlanRecognizer;
 
   @visibleForTesting
   factory QueueProcessor.forTest({
     Isar Function()? isarProvider,
     ApiKeyLoader? apiKeyLoader,
     MealEstimator? mealEstimator,
+    PlanRecognizer? planRecognizer,
     Duration interCallDelay = Duration.zero,
+    Duration offlineRetryDelay = const Duration(milliseconds: 10),
   }) => QueueProcessor._(
     isarProvider: isarProvider,
     apiKeyLoader: apiKeyLoader,
     mealEstimator: mealEstimator,
+    planRecognizer: planRecognizer,
     interCallDelay: interCallDelay,
+    offlineRetryDelay: offlineRetryDelay,
+    planMatchDelay: Duration.zero,
   );
 
   static final instance = QueueProcessor._();
+  static const _maxTimeouts = 5;
+  static const _maxRateLimits = 8;
 
   static Isar _defaultIsar() => isar;
 
@@ -61,12 +92,61 @@ class QueueProcessor {
     );
   }
 
+  static Future<PlanMatch?> _defaultPlanRecognizer({
+    required Isar db,
+    required String apiKey,
+    required Meal meal,
+  }) async {
+    final record = await db.mealPlans
+        .filter()
+        .isActiveEqualTo(true)
+        .findFirst();
+    if (record == null) return null;
+    final plan = parsePlanJson(record.sourceJson).doc;
+    if (plan == null) return null;
+    final questions = buildPlanQuestions(plan);
+    if (questions.isEmpty) return null;
+
+    final answers = await callDecisions(
+      apiKey: apiKey,
+      questions: questions,
+      photoPath: meal.photoPath,
+      userNote: meal.userNote,
+    );
+
+    final eatenAt = meal.capturedAt;
+    final sameDay = await db.meals
+        .filter()
+        .capturedAtBetween(
+          DateTime(eatenAt.year, eatenAt.month, eatenAt.day),
+          DateTime(eatenAt.year, eatenAt.month, eatenAt.day + 1),
+          includeUpper: false,
+        )
+        .planSlotIdIsNotNull()
+        .not()
+        .statusEqualTo(MealStatus.error)
+        .findAll();
+    return interpretPlanAnswers(
+      plan: plan,
+      answers: answers,
+      eatenAt: eatenAt,
+      loggedSlotIds: {
+        for (final m in sameDay)
+          if (!isPlanSuggestion(m)) m.planSlotId!,
+      },
+    );
+  }
+
   final Isar Function() _isarProvider;
   final ApiKeyLoader _apiKeyLoader;
   final MealEstimator _mealEstimator;
+  final PlanRecognizer _planRecognizer;
   final Duration interCallDelay;
+  final Duration offlineRetryDelay;
+  final Duration planMatchDelay;
 
   bool _running = false;
+  bool _wakeup = false;
   bool _paused = false;
   int _epoch = 0;
   Future<void>? _activeRun;
@@ -83,10 +163,16 @@ class QueueProcessor {
         .statusEqualTo(MealStatus.queued)
         .watch(fireImmediately: true)
         .listen((queued) {
-          if (queued.isNotEmpty && !_running && !_paused) {
+          if (queued.isEmpty || _paused) return;
+          if (_running) {
+            // The run may already be past its last query.
+            _wakeup = true;
+          } else {
             _startRun();
           }
         });
+    // Picks up meals orphaned in `processing` by a killed app.
+    _startRun();
   }
 
   void stop() {
@@ -155,9 +241,13 @@ class QueueProcessor {
     final runEpoch = _epoch;
     final db = _isarProvider();
     debugPrint('[QueueProcessor] starting run');
+    // Kept apart from `retryCount`, so rate limits do not eat this budget.
+    final timeouts = <int, int>{};
 
     try {
+      await _requeueOrphans(db);
       while (!_paused && _epoch == runEpoch) {
+        _wakeup = false;
         final queued = await db.meals
             .filter()
             .statusEqualTo(MealStatus.queued)
@@ -170,24 +260,40 @@ class QueueProcessor {
         // Meals with neither photo nor note cannot be analysed → mark error
         if (meal.photoPath == null && meal.userNote.isEmpty) {
           if (_paused || _epoch != runEpoch) break;
-          await db.writeTxn(() async {
-            meal.status = MealStatus.error;
-            await db.meals.put(meal);
-          });
+          await _putIfPresent(
+            db,
+            meal..status = MealStatus.error,
+            expected: MealStatus.queued,
+          );
           continue;
         }
 
         // Mark as processing so the UI reflects it immediately
         if (_paused || _epoch != runEpoch) break;
-        await db.writeTxn(() async {
-          meal.status = MealStatus.processing;
-          await db.meals.put(meal);
-        });
+        final claimed = await _putIfPresent(
+          db,
+          meal..status = MealStatus.processing,
+          expected: MealStatus.queued,
+        );
+        if (!claimed) continue;
 
         try {
           debugPrint('[QueueProcessor] analysing meal ${meal.id}');
           final apiKey = await _apiKeyLoader();
           if (_paused || _epoch != runEpoch) break;
+
+          if (!await _isProcessing(db, meal.id)) continue;
+
+          final match = timeouts.containsKey(meal.id)
+              ? null
+              : await _recognizePlan(db, apiKey, meal);
+          if (_paused || _epoch != runEpoch) break;
+          if (match != null) {
+            await _applyPlanMatch(db, meal, match);
+            await _interruptibleDelay(planMatchDelay, runEpoch);
+            continue;
+          }
+          if (!await _isProcessing(db, meal.id)) continue;
 
           final result = await _mealEstimator(
             apiKey: apiKey,
@@ -213,27 +319,46 @@ class QueueProcessor {
           debugPrint(
             '[QueueProcessor] rate-limited, waiting ${e.retryAfterSeconds}s',
           );
-          // Reset to queued with bumped retry count, then wait
-          await db.writeTxn(() async {
+          // Bump the retry count and wait, up to a visible failure
+          final attempts = meal.retryCount + 1;
+          await _putIfPresent(
+            db,
             meal
-              ..status = MealStatus.queued
-              ..retryCount = meal.retryCount + 1
-              ..updatedAt = DateTime.now();
-            await db.meals.put(meal);
-          });
+              ..status = attempts < _maxRateLimits
+                  ? MealStatus.queued
+                  : MealStatus.error
+              ..retryCount = attempts
+              ..updatedAt = DateTime.now(),
+          );
           await _interruptibleDelay(
             Duration(seconds: e.retryAfterSeconds),
             runEpoch,
           );
+        } on http.ClientException {
+          if (_paused || _epoch != runEpoch) break;
+          await _requeueOffline(db, meal, runEpoch);
+        } on SocketException {
+          if (_paused || _epoch != runEpoch) break;
+          await _requeueOffline(db, meal, runEpoch);
+        } on TimeoutException {
+          if (_paused || _epoch != runEpoch) break;
+          // Unlike a missing connection, this may be specific to the meal, so
+          // it must not hold the queue forever.
+          final count = timeouts[meal.id] = (timeouts[meal.id] ?? 0) + 1;
+          if (count > _maxTimeouts) {
+            await _putIfPresent(db, meal..status = MealStatus.error);
+          } else {
+            await _requeueOffline(db, meal, runEpoch);
+          }
         } catch (e) {
           if (_paused || _epoch != runEpoch) break;
           debugPrint('[QueueProcessor] error for meal ${meal.id}: $e');
-          await db.writeTxn(() async {
+          await _putIfPresent(
+            db,
             meal
               ..status = MealStatus.error
-              ..updatedAt = DateTime.now();
-            await db.meals.put(meal);
-          });
+              ..updatedAt = DateTime.now(),
+          );
         }
       }
     } finally {
@@ -241,7 +366,100 @@ class QueueProcessor {
       _activeRun = null;
       _cancelDelay();
       debugPrint('[QueueProcessor] run complete');
+      if (_wakeup && _sub != null && _epoch == runEpoch) {
+        _wakeup = false;
+        _startRun();
+      }
     }
+  }
+
+  /// The user may discard or change a meal while its request is in flight; a
+  /// late write must not bring it back. Writes only if the stored meal is still
+  /// in the [expected] status, and says whether it did.
+  Future<bool> _putIfPresent(
+    Isar db,
+    Meal meal, {
+    MealStatus expected = MealStatus.processing,
+  }) => db.writeTxn(() async {
+    if ((await db.meals.get(meal.id))?.status != expected) return false;
+    await db.meals.put(meal);
+    return true;
+  });
+
+  Future<bool> _isProcessing(Isar db, int id) async =>
+      (await db.meals.get(id))?.status == MealStatus.processing;
+
+  /// Nothing else sets `processing`, so any such meal at the start of a run was
+  /// interrupted (app killed, or paused mid-request).
+  Future<void> _requeueOrphans(Isar db) async {
+    final orphans = await db.meals
+        .filter()
+        .statusEqualTo(MealStatus.processing)
+        .findAll();
+    if (orphans.isEmpty) return;
+    for (final meal in orphans) {
+      meal.status = MealStatus.queued;
+    }
+    await db.writeTxn(() => db.meals.putAll(orphans));
+  }
+
+  /// No connection is not a failure of the meal: it stays queued and is tried
+  /// again while the app is open.
+  // ponytail: fixed retry interval, listen to connectivity_plus if 30 s feels slow
+  Future<void> _requeueOffline(Isar db, Meal meal, int runEpoch) async {
+    debugPrint('[QueueProcessor] offline, meal ${meal.id} stays queued');
+    await _putIfPresent(
+      db,
+      meal
+        ..status = MealStatus.queued
+        ..updatedAt = DateTime.now(),
+    );
+    await _interruptibleDelay(offlineRetryDelay, runEpoch);
+  }
+
+  /// Optional shortcut: failures fall back to the generative path, except being
+  /// offline, which the caller handles once for both calls. Skipped when the
+  /// user already said whether this meal follows the plan, and on rate-limit
+  /// retries.
+  Future<PlanMatch?> _recognizePlan(Isar db, String? apiKey, Meal meal) async {
+    if (apiKey == null ||
+        apiKey.isEmpty ||
+        meal.planFollowed != null ||
+        meal.retryCount > 0) {
+      return null;
+    }
+    try {
+      return await _planRecognizer(db: db, apiKey: apiKey, meal: meal);
+    } on http.ClientException {
+      rethrow;
+    } on SocketException {
+      rethrow;
+    } catch (e) {
+      debugPrint('[QueueProcessor] plan check skipped: $e');
+      return null;
+    }
+  }
+
+  /// Stores [match] as an unconfirmed suggestion (see [isPlanSuggestion]).
+  /// The user's note is kept so a rejected match can still use it.
+  Future<void> _applyPlanMatch(Isar db, Meal meal, PlanMatch match) async {
+    final totals = computeSelectionTotals(
+      plan: match.plan,
+      variant: match.variant,
+      selection: match.selection,
+    );
+    setExactTotals(meal, totals);
+    await _putIfPresent(
+      db,
+      meal
+        ..aiEmoji = match.slot.emoji
+        ..planRef = match.plan.ref
+        ..planSlotId = match.slot.id
+        ..planVariantId = match.variant.id
+        ..planSelectionJson = jsonEncode(match.selection)
+        ..status = MealStatus.provisional
+        ..updatedAt = DateTime.now(),
+    );
   }
 
   Future<void> _applyResult(
@@ -254,6 +472,8 @@ class QueueProcessor {
 
     await db.writeTxn(() async {
       if (_paused || _epoch != runEpoch) return;
+      // Discarded or changed meanwhile.
+      if (!await _isProcessing(db, meal.id)) return;
 
       meal
         ..kcalMin = result.kcalMin

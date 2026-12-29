@@ -266,7 +266,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           style: GemaTextStyles.body.copyWith(color: textSub),
                         ),
                         Text(
-                          '${meals.length} refeições',
+                          '${meals.where((m) => m.status != MealStatus.error).length} refeições',
                           style: GemaTextStyles.body.copyWith(color: textSub),
                         ),
                       ],

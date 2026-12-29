@@ -36,6 +36,19 @@ void main() {
       );
     });
 
+    test('buildMealsCsv leaves out unconfirmed plan suggestions', () {
+      final now = DateTime(2026, 12, 28, 12);
+      final suggestion = Meal()
+        ..capturedAt = now
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.provisional
+        ..planSelectionJson = '{}'
+        ..createdAt = now
+        ..updatedAt = now;
+
+      expect(buildMealsCsv([suggestion]).trim().split('\n'), hasLength(1));
+    });
+
     test(
       'buildMealsCsv escapes commas, quotes and newlines in notes properly',
       () {

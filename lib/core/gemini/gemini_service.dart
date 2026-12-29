@@ -95,7 +95,7 @@ Future<GeminiResult> callGemini({
   final parts = <Map<String, dynamic>>[];
 
   if (photoPath != null) {
-    final compressed = await _compressImage(photoPath);
+    final compressed = await compressMealPhoto(photoPath);
     final b64 = base64Encode(compressed);
     parts.add({
       'inline_data': {'mime_type': 'image/jpeg', 'data': b64},
@@ -128,9 +128,12 @@ Future<GeminiResult> callGemini({
     'Content-Type': 'application/json',
     'x-goog-api-key': apiKey,
   };
-  final response = client != null
-      ? await client.post(uri, headers: headers, body: body)
-      : await http.post(uri, headers: headers, body: body);
+  final post = client?.post ?? http.post;
+  final response = await post(
+    uri,
+    headers: headers,
+    body: body,
+  ).timeout(const Duration(seconds: 60));
   developer.log('[Gemini] status=${response.statusCode}');
 
   if (response.statusCode == 429 || response.statusCode == 503) {
@@ -211,7 +214,8 @@ Future<GeminiResult> estimateMeal({
 const productionSystemPrompt = systemPromptNoCotWithScaleReasoning;
 const productionResponseSchema = responseSchemaWithScaleReasoning;
 
-Future<List<int>> _compressImage(String path) async {
+/// Resizes to 800 px and re-encodes as JPEG 65% before any upload.
+Future<List<int>> compressMealPhoto(String path) async {
   final bytes = await File(path).readAsBytes();
   final original = img.decodeImage(bytes);
   if (original == null) {
@@ -231,7 +235,8 @@ int _parseRetryAfter(String? header, int retryCount) {
     final parsed = int.tryParse(header);
     if (parsed != null) return parsed.clamp(1, 120);
   }
-  return min(pow(2, retryCount).toInt() * 2, 64).clamp(1, 120);
+  // Exponent clamped: pow(2, 62) * 2 overflows int.
+  return min(pow(2, retryCount.clamp(0, 6)).toInt() * 2, 64).clamp(1, 120);
 }
 
 GeminiResult _parseResult(Map<String, dynamic> j, String rawJson) {
