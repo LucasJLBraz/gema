@@ -111,7 +111,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   void initState() {
     super.initState();
     final now = ref.read(clockProvider)();
-    _eatenAt = widget.editing?.capturedAt ?? now;
+    _eatenAt = widget.editing?.capturedAt ?? _defaultTime(now);
 
     _variantId =
         widget.slot.variantById(widget.initialSelection.variantId)?.id ??
@@ -131,6 +131,25 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                   g.id: List<String>.of(g.defaultOptionIds),
               },
     };
+  }
+
+  /// Now, or the slot's own time when its window is already over: someone
+  /// logging lunch at night did not have lunch at night.
+  DateTime _defaultTime(DateTime now) {
+    final status = computeSlotStatus(
+      slots: widget.plan.slots,
+      slotIndex: widget.plan.slots.indexWhere((s) => s.id == widget.slot.id),
+      now: now,
+      isLogged: false,
+    );
+    if (status != PlanSlotStatus.unlogged) return now;
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+      widget.slot.hour,
+      widget.slot.minute,
+    );
   }
 
   PlanVariant get _activeVariant =>
@@ -179,7 +198,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     );
     if (candidate.isAfter(now)) {
       setState(() {
-        _timeError = 'Escolha um horário de hoje até agora.';
+        _timeError = 'Escolha um horário que já passou.';
       });
       return;
     }
@@ -527,7 +546,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : Text(_isEditingRecord ? 'Salvar alterações' : 'Registrar'),
+          : Text(_isEditingRecord ? 'Salvar' : 'Registrar'),
     );
 
     return SafeArea(

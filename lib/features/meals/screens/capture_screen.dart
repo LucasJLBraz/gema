@@ -381,7 +381,7 @@ class _MealContextSheetState extends State<MealContextSheet> {
       margin: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       decoration: const BoxDecoration(
-        color: Color(0xFF1C1C1E),
+        color: GemaColors.darkSurface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Column(
@@ -393,36 +393,34 @@ class _MealContextSheetState extends State<MealContextSheet> {
               width: 36,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.white24,
+                color: GemaColors.darkOutline,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
+          Text(
             'Adicionar contexto',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+            style: GemaTextStyles.title.copyWith(color: GemaColors.darkText),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Descreva a refeição para melhorar a estimativa (opcional)',
-            style: TextStyle(color: Colors.white54, fontSize: 13),
+            style: GemaTextStyles.body.copyWith(color: GemaColors.darkTextSub),
           ),
           const SizedBox(height: 14),
           TextField(
             // No autofocus: skipping is one tap and the photo stays visible.
             controller: _ctrl,
             maxLines: 3,
-            style: const TextStyle(color: Colors.white),
+            style: GemaTextStyles.body.copyWith(color: GemaColors.darkText),
             decoration: InputDecoration(
-              hintText: 'Ex: frango grelhado com arroz, porção média',
-              hintStyle: const TextStyle(color: Colors.white38),
+              hintText: 'Ex.: frango grelhado com arroz, porção média',
+              hintStyle: GemaTextStyles.body.copyWith(
+                color: GemaColors.darkTextDis,
+              ),
               filled: true,
-              fillColor: Colors.white.withValues(alpha: 0.08),
+              fillColor: GemaColors.darkSurfaceVar,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
@@ -431,7 +429,9 @@ class _MealContextSheetState extends State<MealContextSheet> {
                   ? IconButton(
                       icon: Icon(
                         _listening ? Icons.mic : Icons.mic_none,
-                        color: _listening ? Colors.redAccent : Colors.white54,
+                        color: _listening
+                            ? GemaColors.darkError
+                            : GemaColors.darkTextSub,
                       ),
                       onPressed: _toggleListening,
                     )
@@ -440,13 +440,15 @@ class _MealContextSheetState extends State<MealContextSheet> {
           ),
           if (_listening) ...[
             const SizedBox(height: 8),
-            const Row(
+            Row(
               children: [
-                Icon(Icons.mic, color: Colors.redAccent, size: 14),
-                SizedBox(width: 6),
+                const Icon(Icons.mic, color: GemaColors.darkError, size: 14),
+                const SizedBox(width: 6),
                 Text(
                   'Ouvindo… toque no mic para parar',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  style: GemaTextStyles.label.copyWith(
+                    color: GemaColors.darkTextSub,
+                  ),
                 ),
               ],
             ),
@@ -458,8 +460,8 @@ class _MealContextSheetState extends State<MealContextSheet> {
                 child: OutlinedButton(
                   onPressed: () => Navigator.of(context).pop(),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
+                    foregroundColor: GemaColors.darkText,
+                    side: const BorderSide(color: GemaColors.darkOutline),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: const Text('Pular'),
@@ -470,6 +472,8 @@ class _MealContextSheetState extends State<MealContextSheet> {
                 child: FilledButton(
                   onPressed: () => Navigator.of(context).pop(_ctrl.text),
                   style: FilledButton.styleFrom(
+                    backgroundColor: GemaColors.darkPrimary,
+                    foregroundColor: GemaColors.darkOnPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: const Text('Adicionar'),

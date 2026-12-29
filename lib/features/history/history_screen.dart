@@ -115,7 +115,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
     final kcalTarget = goal?.kcalTarget ?? 2000;
     final kcalPct = kcalTarget > 0 ? totalKcal / kcalTarget : 0.0;
-    final deficit = kcalTarget - totalKcal;
+    final remaining = kcalTarget - totalKcal;
+    final mealCount = meals.where((m) => m.status != MealStatus.error).length;
 
     final text = isDark ? GemaColors.darkText : GemaColors.lightText;
     final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
@@ -252,24 +253,29 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          deficit >= 0
-                              ? 'Déficit: −$deficit kcal'
-                              : 'Excedente: +${deficit.abs()} kcal',
-                          style: GemaTextStyles.body.copyWith(color: textSub),
-                        ),
-                        Text(
-                          '${meals.where((m) => m.status != MealStatus.error).length} refeições',
-                          style: GemaTextStyles.body.copyWith(color: textSub),
-                        ),
-                      ],
+                  if (mealCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            remaining < 0
+                                ? '${-remaining} kcal acima da meta'
+                                : isToday
+                                ? 'Restam $remaining kcal'
+                                : '$remaining kcal abaixo da meta',
+                            style: GemaTextStyles.body.copyWith(color: textSub),
+                          ),
+                          Text(
+                            mealCount == 1
+                                ? '1 refeição'
+                                : '$mealCount refeições',
+                            style: GemaTextStyles.body.copyWith(color: textSub),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                   Divider(color: divider, height: 24),
 
                   if (meals.isEmpty)

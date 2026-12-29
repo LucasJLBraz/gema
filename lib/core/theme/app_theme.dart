@@ -156,17 +156,38 @@ ThemeData buildTheme({required bool dark}) {
       primary: primary,
       onPrimary: onPrimary,
       secondary: dark ? GemaColors.darkSecondary : GemaColors.lightSecondary,
-      onSecondary: dark ? GemaColors.darkOnSecCont : GemaColors.lightOnSecCont,
+      onSecondary: onPrimary,
       error: dark ? GemaColors.darkError : GemaColors.lightError,
-      onError: dark ? GemaColors.darkOnErrCont : GemaColors.lightOnErrCont,
+      onError: dark ? GemaColors.darkErrorCont : GemaColors.lightOnPrimary,
       surface: surface,
       onSurface: text,
+      // Left out, these fall back to `primary`, `secondary` and `onSurface`,
+      // which paints unreadable selections and stark borders.
+      primaryContainer: primaryCont,
+      onPrimaryContainer: onPrimCont,
+      secondaryContainer: primaryCont,
+      onSecondaryContainer: onPrimCont,
+      errorContainer: dark
+          ? GemaColors.darkErrorCont
+          : GemaColors.lightErrorCont,
+      onErrorContainer: dark
+          ? GemaColors.darkOnErrCont
+          : GemaColors.lightOnErrCont,
+      surfaceContainerHighest: dark
+          ? GemaColors.darkSurfaceVar
+          : GemaColors.lightSurfaceVar,
+      onSurfaceVariant: textSub,
+      // Edges of switches and segments, which must stand out on their own.
+      outline: dark ? GemaColors.darkTextDis : GemaColors.lightTextDis,
+      outlineVariant: outline,
+      surfaceTint: Colors.transparent,
     ),
     scaffoldBackgroundColor: bg,
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
       foregroundColor: text,
       elevation: 0,
+      scrolledUnderElevation: 0,
       titleTextStyle: GemaTextStyles.title.copyWith(color: text),
     ),
     cardTheme: CardThemeData(
@@ -181,6 +202,9 @@ ThemeData buildTheme({required bool dark}) {
       ),
     ),
     dividerColor: dark ? GemaColors.darkDivider : GemaColors.lightDivider,
+    dividerTheme: DividerThemeData(
+      color: dark ? GemaColors.darkDivider : GemaColors.lightDivider,
+    ),
     textTheme: TextTheme(
       displayLarge: GemaTextStyles.display.copyWith(color: text),
       headlineMedium: GemaTextStyles.headline.copyWith(color: text),

@@ -57,7 +57,6 @@ class PlanGroupPicker extends StatelessWidget {
       decoration: BoxDecoration(
         color: open ? surfaceVar : surfaceVar.withValues(alpha: 0),
         borderRadius: BorderRadius.circular(14),
-        border: Border(bottom: BorderSide(color: open ? surfaceVar : divider)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,17 +90,20 @@ class PlanGroupPicker extends StatelessWidget {
                               letterSpacing: 0,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            shown?.label ?? 'Não comi',
-                            style: GemaTextStyles.option.copyWith(
-                              color: selected == null ? textSub : text,
-                              decoration: selected == null && single
-                                  ? TextDecoration.lineThrough
-                                  : null,
+                          // Open, the list below already shows the choice.
+                          if (!open) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              shown?.label ?? 'Não comi',
+                              style: GemaTextStyles.option.copyWith(
+                                color: selected == null ? textSub : text,
+                                decoration: selected == null && single
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
                             ),
-                          ),
-                          if (shown != null)
+                          ],
+                          if (shown != null && !open)
                             Text(
                               shown.measure,
                               style: GemaTextStyles.caption.copyWith(
@@ -175,7 +177,8 @@ class PlanGroupPicker extends StatelessWidget {
               onTap: () => onChoose(null),
             ),
             const SizedBox(height: 6),
-          ],
+          ] else
+            Divider(height: 1, color: divider),
         ],
       ),
     );

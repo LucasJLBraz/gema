@@ -362,6 +362,7 @@ void main() {
       WidgetTester tester, {
       required String location,
       List<Meal> today = const [],
+      DateTime? now,
     }) async {
       final recorder = _RecordingMealQueueNotifier();
       final record = MealPlan()
@@ -394,7 +395,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            clockProvider.overrideWithValue(() => DateTime(2026, 12, 28, 8, 5)),
+            clockProvider.overrideWithValue(
+              () => now ?? DateTime(2026, 12, 28, 8, 5),
+            ),
             mealQueueNotifierProvider.overrideWith(() => recorder),
             activePlanRecordProvider.overrideWith(
               (ref) => Stream.value(record),
@@ -411,6 +414,21 @@ void main() {
       await tester.pumpAndSettle();
       return recorder;
     }
+
+    testWidgets('a meal logged after its window starts at its own time', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        location: '/plan?slot=cafe',
+        now: DateTime(2026, 12, 28, 21, 40),
+      );
+      expect(find.text('21:40'), findsNothing);
+      expect(
+        find.widgetWithText(TextButton, _sampleDoc().slotById('cafe')!.time),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('"Comi" records once and lands on Home with undo', (
       tester,
@@ -541,6 +559,11 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              activePlanRecordProvider.overrideWith(
+                (ref) => Stream.value(null),
+              ),
+            ],
             child: MaterialApp(
               home: Scaffold(body: MealDetailSheet(meal: savedMeal)),
             ),

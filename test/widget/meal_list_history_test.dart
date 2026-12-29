@@ -40,7 +40,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(find.text('1 refeições'), findsOneWidget);
+    expect(find.text('1 refeição'), findsOneWidget);
   });
 
   testWidgets('tapping a meal to review without a router does not crash', (

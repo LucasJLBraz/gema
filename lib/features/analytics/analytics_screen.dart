@@ -121,6 +121,12 @@ class AnalyticsScreen extends ConsumerWidget {
                     ),
                   ] else ...[
                     _WeightChart(
+                      raw: [
+                        for (final e
+                            in ref.watch(weightHistoryProvider).valueOrNull ??
+                                const [])
+                          (e.measuredOn, e.weightKg),
+                      ],
                       points: smoothed,
                       isDark: isDark,
                       projection: projection,
@@ -149,7 +155,7 @@ class AnalyticsScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'IC 95%  ·  ${ols!.slope.toStringAsFixed(3)} kg/dia  ·  n=${ols.n} pesagens',
+                              '${formatDecimalPtBr(ols!.slope * 7)} kg por semana  ·  95% de confiança  ·  ${ols.n} pesagens',
                               style: GemaTextStyles.micro.copyWith(
                                 color: onPrimCont.withValues(alpha: 0.75),
                                 letterSpacing: 0,
@@ -334,7 +340,7 @@ class BodyFatSection extends ConsumerWidget {
                   Text('Última medição', style: body),
                   if (series.length >= 3) ...[
                     const SizedBox(height: 12),
-                    _WeightChart(points: series, isDark: isDark),
+                    _WeightChart(raw: raw, points: series, isDark: isDark),
                   ],
                   if (change != null) ...[
                     const SizedBox(height: 8),
@@ -404,7 +410,7 @@ class _WeightLegend extends StatelessWidget {
         _dot(textDis),
         const SizedBox(width: 4),
         Text(
-          'Peso cru',
+          'Medido',
           style: GemaTextStyles.micro.copyWith(
             color: textSub,
             letterSpacing: 0,
@@ -414,7 +420,7 @@ class _WeightLegend extends StatelessWidget {
         Container(width: 16, height: 2, color: primary),
         const SizedBox(width: 4),
         Text(
-          'Suavizado (EMA)',
+          'Tendência',
           style: GemaTextStyles.micro.copyWith(
             color: textSub,
             letterSpacing: 0,
@@ -433,11 +439,14 @@ class _WeightLegend extends StatelessWidget {
 
 class _WeightChart extends StatelessWidget {
   const _WeightChart({
+    required this.raw,
     required this.points,
     required this.isDark,
     this.projection,
   });
 
+  /// Measured values, drawn as dots around the smoothed [points].
+  final List<(DateTime, double)> raw;
   final List<(DateTime, double)> points;
   final bool isDark;
   final ProjectionResult? projection;
@@ -449,6 +458,7 @@ class _WeightChart extends StatelessWidget {
       child: CustomPaint(
         size: const Size(double.infinity, 100),
         painter: _WeightChartPainter(
+          raw: raw,
           points: points,
           isDark: isDark,
           projection: projection,
@@ -460,11 +470,13 @@ class _WeightChart extends StatelessWidget {
 
 class _WeightChartPainter extends CustomPainter {
   const _WeightChartPainter({
+    required this.raw,
     required this.points,
     required this.isDark,
     this.projection,
   });
 
+  final List<(DateTime, double)> raw;
   final List<(DateTime, double)> points;
   final bool isDark;
   final ProjectionResult? projection;
@@ -473,7 +485,7 @@ class _WeightChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) return;
 
-    final weights = points.map((p) => p.$2).toList();
+    final weights = [...raw, ...points].map((p) => p.$2);
     final minW = weights.reduce(min) - 0.5;
     final maxW = weights.reduce(max) + 0.5;
     final range = maxW - minW;
@@ -495,7 +507,7 @@ class _WeightChartPainter extends CustomPainter {
 
     // Raw dots
     final dotPaint = Paint()..color = dotColor;
-    for (final p in points) {
+    for (final p in raw) {
       canvas.drawCircle(Offset(tx(p.$1), ty(p.$2)), 2.5, dotPaint);
     }
 
@@ -516,5 +528,6 @@ class _WeightChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WeightChartPainter old) => old.points != points;
+  bool shouldRepaint(_WeightChartPainter old) =>
+      old.points != points || old.raw != raw || old.isDark != isDark;
 }

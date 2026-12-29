@@ -998,6 +998,7 @@ String _pluralizeUnit(String unit, double qty) {
   if (lower.endsWith('s')) return unit;
   final irregular = _irregularUnitPlurals[lower];
   if (irregular != null) return irregular;
+  if (lower.endsWith('ção')) return '${unit.substring(0, unit.length - 2)}ões';
   if (RegExp(r'[aeiouáéêóú]$').hasMatch(lower)) {
     return '${unit}s';
   }

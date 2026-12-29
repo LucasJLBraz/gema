@@ -245,321 +245,328 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: Form(
         key: _formKey,
         onChanged: () => setState(() {}),
-        child: ListView(
+        // Built whole: a lazy list drops the fields scrolled away, and the form
+        // would save without validating them.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          children: [
-            _Section(label: 'DADOS FÍSICOS', textSub: textSub),
-            const SizedBox(height: 12),
-
-            // Weight + height row
-            Row(
-              children: [
-                Expanded(
-                  child: _Field(
-                    ctrl: _weightCtrl,
-                    label: 'Peso',
-                    suffix: 'kg',
-                    numeric: true,
-                    validator: (v) {
-                      final n = double.tryParse(v?.replaceAll(',', '.') ?? '');
-                      if (n == null || n < 20 || n > 500) return 'inválido';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _Field(
-                    ctrl: _heightCtrl,
-                    label: 'Altura',
-                    suffix: 'cm',
-                    numeric: true,
-                    validator: (v) {
-                      final n = double.tryParse(v?.replaceAll(',', '.') ?? '');
-                      if (n == null || n < 50 || n > 250) return 'inválido';
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Age + body fat row
-            Row(
-              children: [
-                Expanded(
-                  child: _Field(
-                    ctrl: _ageCtrl,
-                    label: 'Idade',
-                    suffix: 'anos',
-                    numeric: true,
-                    validator: (v) {
-                      final n = int.tryParse(v ?? '');
-                      if (n == null || n < 10 || n > 120) return 'inválido';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _Field(
-                    ctrl: _bfCtrl,
-                    label: 'Gordura corporal',
-                    suffix: '%',
-                    numeric: true,
-                    required: false,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return null;
-                      final n = double.tryParse(v.replaceAll(',', '.'));
-                      if (n == null || n < 1 || n > 70) return '1–70%';
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Sex toggle
-            Container(
-              decoration: BoxDecoration(
-                color: surfaceVar,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _ToggleBtn(
-                      label: 'Masculino',
-                      selected: _isMale,
-                      primary: primary,
-                      surfaceVar: surfaceVar,
-                      onTap: () => setState(() => _isMale = true),
-                      isLeft: true,
-                    ),
-                  ),
-                  Expanded(
-                    child: _ToggleBtn(
-                      label: 'Feminino',
-                      selected: !_isMale,
-                      primary: primary,
-                      surfaceVar: surfaceVar,
-                      onTap: () => setState(() => _isMale = false),
-                      isLeft: false,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            _Section(label: 'NÍVEL DE ATIVIDADE', textSub: textSub),
-            const SizedBox(height: 12),
-            ...(_activityOptions.map(
-              (opt) => _ActivityTile(
-                factor: opt.$1,
-                title: opt.$2,
-                subtitle: opt.$3,
-                selected: (_activityFactor - opt.$1).abs() < 0.01,
-                primary: primary,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Section(label: 'PLANO ALIMENTAR', textSub: textSub),
+              const SizedBox(height: 12),
+              _MealPlanSettingsCard(
                 surfaceVar: surfaceVar,
-                onTap: () => setState(() => _activityFactor = opt.$1),
+                textSub: textSub,
+                primary: primary,
               ),
-            )),
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
 
-            _Section(label: 'OBJETIVO', textSub: textSub),
-            const SizedBox(height: 12),
-
-            // Goal type
-            Container(
-              decoration: BoxDecoration(
-                color: surfaceVar,
-                borderRadius: BorderRadius.circular(12),
+              _Section(label: 'LEMBRETES', textSub: textSub),
+              const SizedBox(height: 12),
+              RemindersSettingsSection(
+                surfaceVar: surfaceVar,
+                textSub: textSub,
+                primary: primary,
               ),
-              child: Row(
+              const SizedBox(height: 24),
+
+              _Section(label: 'DADOS FÍSICOS', textSub: textSub),
+              const SizedBox(height: 12),
+
+              // Weight + height row
+              Row(
                 children: [
-                  for (final type in GoalType.values)
-                    Expanded(
-                      child: _ToggleBtn(
-                        label: _goalLabel(type),
-                        selected: _goalType == type,
-                        primary: primary,
-                        surfaceVar: surfaceVar,
-                        onTap: () => setState(() => _goalType = type),
-                        isLeft: type == GoalType.cut,
-                      ),
+                  Expanded(
+                    child: _Field(
+                      ctrl: _weightCtrl,
+                      label: 'Peso',
+                      suffix: 'kg',
+                      numeric: true,
+                      validator: (v) {
+                        final n = double.tryParse(
+                          v?.replaceAll(',', '.') ?? '',
+                        );
+                        if (n == null || n < 20 || n > 500) return 'inválido';
+                        return null;
+                      },
                     ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _Field(
+                      ctrl: _heightCtrl,
+                      label: 'Altura',
+                      suffix: 'cm',
+                      numeric: true,
+                      validator: (v) {
+                        final n = double.tryParse(
+                          v?.replaceAll(',', '.') ?? '',
+                        );
+                        if (n == null || n < 50 || n > 250) return 'inválido';
+                        return null;
+                      },
+                    ),
+                  ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            if (_goalType != GoalType.maintain) ...[
-              _Field(
-                ctrl: _deficitCtrl,
-                label: _goalType == GoalType.cut
-                    ? 'Déficit calórico'
-                    : 'Superávit calórico',
-                suffix: 'kcal/dia',
-                numeric: true,
-                validator: (v) {
-                  final n = int.tryParse(v ?? '');
-                  if (n == null || n < 0 || n > 1500) return '0–1500';
-                  return null;
-                },
               ),
               const SizedBox(height: 12),
-            ],
 
-            _Field(
-              ctrl: _targetWeightCtrl,
-              label: 'Peso alvo',
-              suffix: 'kg',
-              numeric: true,
-              required: false,
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return null;
-                final n = double.tryParse(v.replaceAll(',', '.'));
-                if (n == null || n < 20 || n > 500) return 'inválido';
-                return null;
-              },
-            ),
-            const SizedBox(height: 24),
+              // Age + body fat row
+              Row(
+                children: [
+                  Expanded(
+                    child: _Field(
+                      ctrl: _ageCtrl,
+                      label: 'Idade',
+                      suffix: 'anos',
+                      numeric: true,
+                      validator: (v) {
+                        final n = int.tryParse(v ?? '');
+                        if (n == null || n < 10 || n > 120) return 'inválido';
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _Field(
+                      ctrl: _bfCtrl,
+                      label: 'Gordura (opcional)',
+                      suffix: '%',
+                      numeric: true,
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        final n = double.tryParse(v.replaceAll(',', '.'));
+                        if (n == null || n < 1 || n > 70) return '1–70%';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
 
-            // Live TDEE preview card
-            if (previewTdee != null && previewKcal != null) ...[
+              // Sex toggle
               Container(
-                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? GemaColors.darkPrimaryCont
-                      : GemaColors.lightPrimaryCont,
+                  color: surfaceVar,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _PreviewStat(
-                      label: 'TDEE estimado',
-                      value: '${previewTdee.round()} kcal',
-                      color: isDark
-                          ? GemaColors.darkOnPrimCont
-                          : GemaColors.lightOnPrimCont,
+                    Expanded(
+                      child: _ToggleBtn(
+                        label: 'Masculino',
+                        selected: _isMale,
+                        primary: primary,
+                        surfaceVar: surfaceVar,
+                        onTap: () => setState(() => _isMale = true),
+                        isLeft: true,
+                      ),
                     ),
-                    Container(
-                      width: 1,
-                      height: 32,
-                      color:
-                          (isDark
-                                  ? GemaColors.darkOnPrimCont
-                                  : GemaColors.lightOnPrimCont)
-                              .withValues(alpha: 0.2),
-                    ),
-                    _PreviewStat(
-                      label: 'Meta calórica',
-                      value: '${previewKcal.round()} kcal',
-                      color: primary,
+                    Expanded(
+                      child: _ToggleBtn(
+                        label: 'Feminino',
+                        selected: !_isMale,
+                        primary: primary,
+                        surfaceVar: surfaceVar,
+                        onTap: () => setState(() => _isMale = false),
+                        isLeft: false,
+                      ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
-            ],
 
-            _Section(label: 'CHAVE GEMINI', textSub: textSub),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _apiKeyCtrl,
-              obscureText: !_apiKeyVisible,
-              decoration: InputDecoration(
-                labelText: 'API Key',
-                hintText:
-                    'Cole sua chave do Google AI Studio (ex.: AQ... ou AIza...)',
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _apiKeyVisible ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () =>
-                      setState(() => _apiKeyVisible = !_apiKeyVisible),
+              _Section(label: 'NÍVEL DE ATIVIDADE', textSub: textSub),
+              const SizedBox(height: 12),
+              ...(_activityOptions.map(
+                (opt) => _ActivityTile(
+                  factor: opt.$1,
+                  title: opt.$2,
+                  subtitle: opt.$3,
+                  selected: (_activityFactor - opt.$1).abs() < 0.01,
+                  primary: primary,
+                  surfaceVar: surfaceVar,
+                  onTap: () => setState(() => _activityFactor = opt.$1),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Nunca compartilhada — armazenada apenas neste dispositivo.',
-              style: GemaTextStyles.micro.copyWith(
-                color: textSub,
-                letterSpacing: 0,
-              ),
-            ),
-            const SizedBox(height: 24),
+              )),
+              const SizedBox(height: 24),
 
-            if (_error != null) ...[
-              Text(
-                _error!,
-                style: GemaTextStyles.body.copyWith(
-                  color: isDark ? GemaColors.darkError : GemaColors.lightError,
+              _Section(label: 'OBJETIVO', textSub: textSub),
+              const SizedBox(height: 12),
+
+              // Goal type
+              Container(
+                decoration: BoxDecoration(
+                  color: surfaceVar,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                textAlign: TextAlign.center,
+                child: Row(
+                  children: [
+                    for (final type in GoalType.values)
+                      Expanded(
+                        child: _ToggleBtn(
+                          label: _goalLabel(type),
+                          selected: _goalType == type,
+                          primary: primary,
+                          surfaceVar: surfaceVar,
+                          onTap: () => setState(() => _goalType = type),
+                          isLeft: type == GoalType.cut,
+                        ),
+                      ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
-            ],
 
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _saving ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: primary,
-                  foregroundColor: onPrimary,
+              if (_goalType != GoalType.maintain) ...[
+                _Field(
+                  ctrl: _deficitCtrl,
+                  label: _goalType == GoalType.cut
+                      ? 'Déficit calórico'
+                      : 'Superávit calórico',
+                  suffix: 'kcal/dia',
+                  numeric: true,
+                  validator: (v) {
+                    final n = int.tryParse(v ?? '');
+                    if (n == null || n < 0 || n > 1500) return '0–1500';
+                    return null;
+                  },
                 ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Salvar perfil e chave'),
+                const SizedBox(height: 12),
+              ],
+
+              _Field(
+                ctrl: _targetWeightCtrl,
+                label: 'Peso alvo',
+                suffix: 'kg',
+                numeric: true,
+                required: false,
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return null;
+                  final n = double.tryParse(v.replaceAll(',', '.'));
+                  if (n == null || n < 20 || n > 500) return 'inválido';
+                  return null;
+                },
               ),
-            ),
-            const SizedBox(height: 28),
+              const SizedBox(height: 24),
 
-            _Section(label: 'PLANO ALIMENTAR', textSub: textSub),
-            const SizedBox(height: 12),
-            _MealPlanSettingsCard(
-              surfaceVar: surfaceVar,
-              textSub: textSub,
-              primary: primary,
-            ),
-            const SizedBox(height: 24),
+              // Live TDEE preview card
+              if (previewTdee != null && previewKcal != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? GemaColors.darkPrimaryCont
+                        : GemaColors.lightPrimaryCont,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _PreviewStat(
+                        label: 'Gasto diário estimado',
+                        value: '${previewTdee.round()} kcal',
+                        color: isDark
+                            ? GemaColors.darkOnPrimCont
+                            : GemaColors.lightOnPrimCont,
+                      ),
+                      Container(
+                        width: 1,
+                        height: 32,
+                        color:
+                            (isDark
+                                    ? GemaColors.darkOnPrimCont
+                                    : GemaColors.lightOnPrimCont)
+                                .withValues(alpha: 0.2),
+                      ),
+                      _PreviewStat(
+                        label: 'Meta por dia',
+                        value: '${previewKcal.round()} kcal',
+                        color: primary,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
 
-            _Section(label: 'LEMBRETES', textSub: textSub),
-            const SizedBox(height: 12),
-            RemindersSettingsSection(
-              surfaceVar: surfaceVar,
-              textSub: textSub,
-              primary: primary,
-            ),
-            const SizedBox(height: 24),
+              _Section(label: 'CHAVE GEMINI', textSub: textSub),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _apiKeyCtrl,
+                obscureText: !_apiKeyVisible,
+                decoration: InputDecoration(
+                  labelText: 'Chave da API',
+                  hintText:
+                      'Cole sua chave do Google AI Studio (ex.: AQ... ou AIza...)',
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _apiKeyVisible ? Icons.visibility_off : Icons.visibility,
+                    ),
+                    onPressed: () =>
+                        setState(() => _apiKeyVisible = !_apiKeyVisible),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Fica só neste aparelho e fora dos backups.',
+                style: GemaTextStyles.micro.copyWith(
+                  color: textSub,
+                  letterSpacing: 0,
+                ),
+              ),
+              const SizedBox(height: 24),
 
-            _Section(label: 'DADOS', textSub: textSub),
-            const SizedBox(height: 12),
-            DataSettingsSection(
-              surfaceVar: surfaceVar,
-              textSub: textSub,
-              primary: primary,
-              dataExportService: widget.dataExportService,
-              backupService: widget.backupService,
-              pickBackupFile: widget.pickBackupFile,
-              onRestored: _loadCurrent,
-            ),
-            const SizedBox(height: 28),
+              if (_error != null) ...[
+                Text(
+                  _error!,
+                  style: GemaTextStyles.body.copyWith(
+                    color: isDark
+                        ? GemaColors.darkError
+                        : GemaColors.lightError,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+              ],
 
-            const SizedBox(height: 20),
-          ],
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _save,
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    backgroundColor: primary,
+                    foregroundColor: onPrimary,
+                  ),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Salvar perfil e chave'),
+                ),
+              ),
+              const SizedBox(height: 28),
+
+              _Section(label: 'DADOS', textSub: textSub),
+              const SizedBox(height: 12),
+              DataSettingsSection(
+                surfaceVar: surfaceVar,
+                textSub: textSub,
+                primary: primary,
+                dataExportService: widget.dataExportService,
+                backupService: widget.backupService,
+                pickBackupFile: widget.pickBackupFile,
+                onRestored: _loadCurrent,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -636,17 +643,23 @@ class _ToggleBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: selected ? primary : surfaceVar,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: GemaTextStyles.label.copyWith(
-              color: selected ? Theme.of(context).colorScheme.onPrimary : null,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 15),
+          decoration: BoxDecoration(
+            color: selected ? primary : surfaceVar,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: GemaTextStyles.label.copyWith(
+                color: selected
+                    ? Theme.of(context).colorScheme.onPrimary
+                    : null,
+              ),
             ),
           ),
         ),
@@ -677,45 +690,49 @@ class _ActivityTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: selected ? primary.withValues(alpha: 0.12) : surfaceVar,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? primary : Colors.transparent,
-            width: 1.5,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? primary.withValues(alpha: 0.12) : surfaceVar,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? primary : Colors.transparent,
+              width: 1.5,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GemaTextStyles.label.copyWith(
-                      color: selected ? primary : null,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GemaTextStyles.label.copyWith(
+                        color: selected ? primary : null,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: GemaTextStyles.micro.copyWith(letterSpacing: 0),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: GemaTextStyles.micro.copyWith(letterSpacing: 0),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Text(
-              '×${factor.toStringAsFixed(factor == factor.truncateToDouble() ? 0 : 3)}',
-              style: GemaTextStyles.dataMono.copyWith(
-                color: selected ? primary : null,
-                fontSize: 12,
+              Text(
+                '×${factor.toStringAsFixed(factor == factor.truncateToDouble() ? 0 : 3)}',
+                style: GemaTextStyles.dataMono.copyWith(
+                  color: selected ? primary : null,
+                  fontSize: 12,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

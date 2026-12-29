@@ -603,9 +603,24 @@ class _GuidelinesTab extends StatelessWidget {
                     for (final item in g.items)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          '• $item',
-                          style: GemaTextStyles.body.copyWith(color: textSub),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '•  ',
+                              style: GemaTextStyles.body.copyWith(
+                                color: textSub,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                item,
+                                style: GemaTextStyles.body.copyWith(
+                                  color: textSub,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                   ],

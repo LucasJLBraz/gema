@@ -3,8 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../plan/logic/plan_logic.dart';
+import '../../plan/providers/plan_provider.dart';
+import '../../plan/widgets/plan_slot_sheet.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 
@@ -30,17 +34,10 @@ class MealDetailSheet extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final text = isDark ? GemaColors.darkText : GemaColors.lightText;
     final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
-    final textDis = isDark ? GemaColors.darkTextDis : GemaColors.lightTextDis;
     final surfaceVar = isDark
         ? GemaColors.darkSurfaceVar
         : GemaColors.lightSurfaceVar;
     final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
-    final errCont = isDark
-        ? GemaColors.darkErrorCont
-        : GemaColors.lightErrorCont;
-    final onErrCont = isDark
-        ? GemaColors.darkOnErrCont
-        : GemaColors.lightOnErrCont;
 
     // Parse AI summary and components from stored JSON, falling back to links
     String? aiSummary;
@@ -75,8 +72,12 @@ class MealDetailSheet extends ConsumerWidget {
       }
     }
 
+    final edit = _editAction(context, ref);
+
     return DraggableScrollableSheet(
-      initialChildSize: 0.75,
+      initialChildSize: components.isEmpty && meal.photoPath == null
+          ? 0.5
+          : 0.75,
       minChildSize: 0.4,
       maxChildSize: 0.95,
       expand: false,
@@ -175,7 +176,9 @@ class MealDetailSheet extends ConsumerWidget {
                 // Components / tags
                 if (components.isNotEmpty) ...[
                   Text(
-                    'COMPONENTES IDENTIFICADOS',
+                    meal.source == MealSource.plan
+                        ? 'ALIMENTOS'
+                        : 'COMPONENTES IDENTIFICADOS',
                     style: GemaTextStyles.caption.copyWith(color: textSub),
                   ),
                   const SizedBox(height: 8),
@@ -190,19 +193,15 @@ class MealDetailSheet extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                ] else if (meal.status == MealStatus.done) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: surfaceVar,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      'Nenhum componente detalhado disponível.',
-                      style: GemaTextStyles.body.copyWith(color: textDis),
-                    ),
+                ],
+
+                if (edit != null) ...[
+                  ElevatedButton.icon(
+                    onPressed: edit,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Corrigir'),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
                 ],
 
                 // Delete button
@@ -210,11 +209,9 @@ class MealDetailSheet extends ConsumerWidget {
                   onPressed: () => _confirmDelete(context, ref),
                   icon: Icon(
                     Icons.delete_outline,
-                    color: errCont == onErrCont
-                        ? Colors.red
-                        : (isDark
-                              ? GemaColors.darkError
-                              : GemaColors.lightError),
+                    color: isDark
+                        ? GemaColors.darkError
+                        : GemaColors.lightError,
                   ),
                   label: Text(
                     'Excluir refeição',
@@ -239,6 +236,52 @@ class MealDetailSheet extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// How to correct this meal: the plan sheet for plan records, the review
+  /// screen for estimates. `null` when there is nothing to correct with.
+  VoidCallback? _editAction(BuildContext context, WidgetRef ref) {
+    final navigator = Navigator.of(context);
+
+    if (meal.source == MealSource.plan) {
+      final plan = ref.watch(activePlanDocProvider);
+      final slot = plan?.slotById(meal.planSlotId ?? '');
+      final variant = slot?.variantById(meal.planVariantId ?? '');
+      if (plan == null || plan.ref != meal.planRef || variant == null) {
+        return null;
+      }
+      return () {
+        navigator.pop();
+        showPlanSlotSheet(
+          navigator.context,
+          plan: plan,
+          slot: slot!,
+          initialSelection: PlanSelection(
+            variantId: variant.id,
+            groups: decodePlanSelection(meal.planSelectionJson),
+          ),
+          alreadyLoggedToday: true,
+          editing: meal,
+        );
+      };
+    }
+
+    final router = GoRouter.maybeOf(context);
+    if (router == null || meal.status == MealStatus.error) return null;
+    return () {
+      final returnTo = router.state.uri.path;
+      navigator.pop();
+      router.push(
+        Uri(
+          path: '/confirm',
+          queryParameters: {
+            'mealId': '${meal.id}',
+            'keep': '1',
+            'returnTo': returnTo,
+          },
+        ).toString(),
+      );
+    };
   }
 
   void _showFullPhoto(BuildContext context, String path) {
@@ -319,6 +362,10 @@ class _StatusChip extends StatelessWidget {
           style: GemaTextStyles.micro.copyWith(color: fg, letterSpacing: 0),
         ),
       );
+    }
+
+    if (meal.status == MealStatus.done && meal.aiConfidence == null) {
+      return const SizedBox.shrink();
     }
 
     final (label, bg, fg) = switch (meal.status) {

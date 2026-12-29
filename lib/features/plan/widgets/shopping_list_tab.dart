@@ -115,9 +115,6 @@ class ShoppingListTab extends ConsumerWidget {
     final onPrimCont = isDark
         ? GemaColors.darkOnPrimCont
         : GemaColors.lightOnPrimCont;
-    final surfaceVar = isDark
-        ? GemaColors.darkSurfaceVar
-        : GemaColors.lightSurfaceVar;
     final outline = isDark ? GemaColors.darkOutline : GemaColors.lightOutline;
     final success = isDark ? GemaColors.darkSuccess : GemaColors.lightSuccess;
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
@@ -169,120 +166,71 @@ class ShoppingListTab extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
       children: [
-        // Summary + actions card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: surfaceVar,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          formatShoppingPeriod(list.startsOn, list.days),
-                          style: GemaTextStyles.title.copyWith(color: text),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$checkedCount de $totalCount marcados',
-                          style: GemaTextStyles.dataMono.copyWith(
-                            color: checkedCount == totalCount && totalCount > 0
-                                ? success
-                                : textSub,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
+                  Text(
+                    formatShoppingPeriod(list.startsOn, list.days),
+                    style: GemaTextStyles.title.copyWith(color: text),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$checkedCount de $totalCount marcados',
+                    style: GemaTextStyles.dataMono.copyWith(
+                      color: checkedCount == totalCount && totalCount > 0
+                          ? success
+                          : textSub,
+                      fontSize: 12,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ElevatedButton.icon(
-                    onPressed: () =>
-                        _showAddManualItemSheet(context, ref, list),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Adicionar item'),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _shareList(list),
-                    icon: Icon(Icons.share_outlined, size: 18, color: text),
-                    label: Text(
-                      'Compartilhar',
-                      style: GemaTextStyles.label.copyWith(color: text),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: outline),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _handleRedoList(context, list),
-                    icon: Icon(Icons.refresh, size: 18, color: text),
-                    label: Text(
-                      'Refazer lista',
-                      style: GemaTextStyles.label.copyWith(color: text),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: outline),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+            IconButton(
+              tooltip: 'Compartilhar',
+              onPressed: () => _shareList(list),
+              icon: Icon(Icons.share_outlined, color: text),
+            ),
+            IconButton(
+              tooltip: 'Refazer lista',
+              onPressed: () => _handleRedoList(context, list),
+              icon: Icon(Icons.refresh, color: text),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
+        if (totalCount > 0) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: checkedCount / totalCount,
+            minHeight: 4,
+            borderRadius: BorderRadius.circular(2),
+            color: checkedCount == totalCount ? success : primary,
+          ),
+        ],
+        const SizedBox(height: 10),
 
         // Estimate disclaimer (required by §7.4)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: primaryCont.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.info_outline, size: 18, color: onPrimCont),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'As quantidades são estimativas do plano e não descontam o que você já tem em casa.',
-                  style: GemaTextStyles.body.copyWith(
-                    color: onPrimCont,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ],
+        Text(
+          'As quantidades são estimativas do plano e não descontam o que você já tem em casa.',
+          style: GemaTextStyles.caption.copyWith(
+            color: textSub,
+            letterSpacing: 0,
+            height: 1.4,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => _showAddManualItemSheet(context, ref, list),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Adicionar item'),
+          ),
+        ),
+        const SizedBox(height: 8),
 
         if (groups.isEmpty)
           Padding(
@@ -390,7 +338,7 @@ class _ShoppingItemRow extends StatelessWidget {
                     color: checked ? primary : Colors.transparent,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: checked ? primary : outline,
+                      color: checked ? primary : textSub,
                       width: 2,
                     ),
                   ),
