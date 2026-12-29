@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/algorithms/body_fat_algorithms.dart';
 import '../../core/algorithms/weight_algorithms.dart';
 import '../../core/theme/app_theme.dart';
 import '../gamification/providers/xp_provider.dart';
@@ -182,6 +183,8 @@ class AnalyticsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
 
+          const BodyFatSection(),
+
           // XP / level
           _SectionLabel(text: 'PROGRESSÃO', textSub: textSub),
           const SizedBox(height: 10),
@@ -278,6 +281,99 @@ class AnalyticsScreen extends ConsumerWidget {
     final next = _xpForNextLevel(level);
     if (next <= base) return 1.0;
     return ((totalXp - base) / (next - base)).clamp(0.0, 1.0);
+  }
+}
+
+/// "Gordura corporal" card. Renders nothing while no weigh-in has body fat.
+class BodyFatSection extends ConsumerWidget {
+  const BodyFatSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(weightHistoryProvider).valueOrNull ?? [];
+    final bias = pairedBias([
+      for (final e in entries) (e.bodyFatWatchPct, e.bodyFatScalePct),
+    ]);
+    // Recombined with today's bias, so early one-device days are corrected too.
+    final raw = <(DateTime, double)>[];
+    for (final e in entries) {
+      final value =
+          combineBodyFat(e.bodyFatWatchPct, e.bodyFatScalePct, bias)?.value ??
+          e.bodyFatPct;
+      if (value != null) raw.add((e.measuredOn, value));
+    }
+    if (raw.isEmpty) return const SizedBox.shrink();
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textSub = isDark ? GemaColors.darkTextSub : GemaColors.lightTextSub;
+    final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
+    final body = GemaTextStyles.body.copyWith(color: textSub);
+
+    final series = smoothBodyFat(raw);
+    final change = recentChange(series);
+    final weight = ref.watch(smoothedWeightsProvider).valueOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionLabel(text: 'GORDURA CORPORAL', textSub: textSub),
+        const SizedBox(height: 10),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${formatDecimalPtBr(raw.last.$2)}%',
+                    style: GemaTextStyles.display.copyWith(color: primary),
+                  ),
+                  Text('Última medição', style: body),
+                  if (series.length >= 3) ...[
+                    const SizedBox(height: 12),
+                    _WeightChart(points: series, isDark: isDark),
+                  ],
+                  if (change != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Tendência: ${change.change > 0 ? '+' : ''}'
+                      '${formatDecimalPtBr(change.change)} p.p. '
+                      'em ${change.days} dias',
+                      style: body,
+                    ),
+                  ],
+                  if (weight != null && weight.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(_masses(weight.last.$2, series.last.$2), style: body),
+                  ],
+                  if (bias != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_biasLine(bias), style: body),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+
+  String _masses(double weightKg, double fatPct) {
+    final fat = weightKg * fatPct / 100;
+    return 'Massa gorda ${formatDecimalPtBr(fat)} kg · '
+        'massa magra ${formatDecimalPtBr(weightKg - fat)} kg';
+  }
+
+  String _biasLine(BodyFatBias bias) {
+    final spread = '(± ${formatDecimalPtBr(bias.sdDiff)}, ${bias.n} medições)';
+    final diff = formatDecimalPtBr(bias.meanDiff.abs());
+    if (diff == '0,0') return 'Relógio e balança coincidem em média $spread';
+    final side = bias.meanDiff > 0 ? 'a mais' : 'a menos';
+    return 'Relógio marca $diff p.p. $side que a balança $spread';
   }
 }
 

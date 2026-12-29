@@ -78,7 +78,9 @@ void main() {
       final w1 = WeightEntry()
         ..measuredOn = DateTime(2026, 12, 27)
         ..weightKg = 81.4
-        ..bodyFatPct = 17.5;
+        ..bodyFatPct = 17.5
+        ..bodyFatWatchPct = 18.0
+        ..bodyFatScalePct = 17.0;
       final w2 = WeightEntry()
         ..measuredOn = DateTime(2026, 12, 28)
         ..weightKg = 81.1;
@@ -86,9 +88,10 @@ void main() {
       final csv = buildWeightsCsv([w1, w2]);
       expect(
         csv,
-        'data,peso_kg,gordura_corporal_pct\n'
-        '2026-12-27,81.4,17.5\n'
-        '2026-12-28,81.1,\n',
+        'data,peso_kg,gordura_corporal_pct,'
+        'gordura_relogio_pct,gordura_balanca_pct\n'
+        '2026-12-27,81.4,17.5,18.0,17.0\n'
+        '2026-12-28,81.1,,,\n',
       );
     });
   });
@@ -125,6 +128,30 @@ void main() {
       expect(result.backup!.preview.weightCount, 0);
       expect(result.backup!.preview.planCount, 0);
       expect(result.backup!.preview.exportedAt, DateTime(2026, 12, 28, 19, 30));
+    });
+
+    test('imports weight entries with and without device body fat', () {
+      final map = _emptyValidBackupMap();
+      (map['collections'] as Map<String, dynamic>)['WeightEntry'] = [
+        {'id': 1, 'measuredOn': '2026-12-27T00:00:00.000', 'weightKg': 80},
+        {
+          'id': 2,
+          'measuredOn': '2026-12-28T00:00:00.000',
+          'weightKg': 80,
+          'bodyFatPct': 21,
+          'bodyFatWatchPct': 22,
+          'bodyFatScalePct': 20,
+        },
+      ];
+
+      final entries = parseAndValidateBackup(
+        jsonEncode(map),
+      ).backup!.weightEntries;
+
+      expect(entries.first.bodyFatWatchPct, isNull);
+      expect(entries.first.bodyFatScalePct, isNull);
+      expect(entries.last.bodyFatWatchPct, 22);
+      expect(entries.last.bodyFatScalePct, 20);
     });
 
     test('rejects backup_version > 1 asking to update the app', () {

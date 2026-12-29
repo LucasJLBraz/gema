@@ -965,6 +965,8 @@ Map<String, dynamic> _weightEntryToMap(WeightEntry w) => {
   'measuredOn': w.measuredOn.toIso8601String(),
   'weightKg': w.weightKg,
   'bodyFatPct': w.bodyFatPct,
+  'bodyFatWatchPct': w.bodyFatWatchPct,
+  'bodyFatScalePct': w.bodyFatScalePct,
   'note': w.note,
 };
 
@@ -1229,6 +1231,18 @@ WeightEntry? _parseWeightEntry(
   final measuredOn = _readRequiredDate(m, 'measuredOn', path, errors);
   final weightKg = _readRequiredDouble(m, 'weightKg', path, errors);
   final bodyFatPct = _readOptionalDouble(m, 'bodyFatPct', path, errors);
+  final bodyFatWatchPct = _readOptionalDouble(
+    m,
+    'bodyFatWatchPct',
+    path,
+    errors,
+  );
+  final bodyFatScalePct = _readOptionalDouble(
+    m,
+    'bodyFatScalePct',
+    path,
+    errors,
+  );
   final note = _readOptionalString(m, 'note', path, errors);
 
   if (errors.length > startErrors) return null;
@@ -1238,6 +1252,8 @@ WeightEntry? _parseWeightEntry(
     ..measuredOn = measuredOn!
     ..weightKg = weightKg!
     ..bodyFatPct = bodyFatPct
+    ..bodyFatWatchPct = bodyFatWatchPct
+    ..bodyFatScalePct = bodyFatScalePct
     ..note = note;
 }
 

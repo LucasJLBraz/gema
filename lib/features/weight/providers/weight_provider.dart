@@ -1,8 +1,10 @@
 import 'package:isar/isar.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/algorithms/body_fat_algorithms.dart';
 import '../../../core/algorithms/weight_algorithms.dart';
 import '../../../core/db/database.dart';
+import '../../../core/time/current_day_provider.dart';
 import '../../gamification/models/xp_event.dart';
 import '../../gamification/providers/xp_provider.dart';
 import '../models/weight_entry.dart';
@@ -42,9 +44,22 @@ class WeightNotifier extends _$WeightNotifier {
   @override
   Future<List<WeightEntry>> build() => ref.watch(weightHistoryProvider.future);
 
-  Future<void> log(double weightKg, {double? bodyFatPct, String? note}) async {
-    final today = DateTime.now();
-    final dayOnly = DateTime(today.year, today.month, today.day);
+  /// Saves today's weigh-in, merging with an entry of the same day.
+  ///
+  /// With device readings, `bodyFatPct` becomes their combined value. A lone
+  /// [bodyFatPct] that differs from the stored one replaces the device
+  /// readings. With no body-fat argument the stored values are kept, unless
+  /// [clearBodyFat] is set.
+  Future<void> log(
+    double weightKg, {
+    double? bodyFatPct,
+    double? bodyFatWatchPct,
+    double? bodyFatScalePct,
+    bool clearBodyFat = false,
+    String? note,
+  }) async {
+    final today = ref.read(clockProvider)();
+    final dayOnly = startOfLocalDay(today);
 
     final existing = await isar.weightEntrys
         .filter()
@@ -53,9 +68,35 @@ class WeightNotifier extends _$WeightNotifier {
 
     final entry = (existing ?? WeightEntry())
       ..measuredOn = dayOnly
-      ..weightKg = weightKg
-      ..bodyFatPct = bodyFatPct
-      ..note = note;
+      ..weightKg = weightKg;
+    if (note != null) entry.note = note;
+
+    if (bodyFatWatchPct != null || bodyFatScalePct != null) {
+      final history = await isar.weightEntrys
+          .where()
+          .sortByMeasuredOn()
+          .findAll();
+      final bias = pairedBias([
+        for (final e in history)
+          if (e.measuredOn != dayOnly) (e.bodyFatWatchPct, e.bodyFatScalePct),
+      ]);
+      entry
+        ..bodyFatWatchPct = bodyFatWatchPct
+        ..bodyFatScalePct = bodyFatScalePct
+        ..bodyFatPct = combineBodyFat(
+          bodyFatWatchPct,
+          bodyFatScalePct,
+          bias,
+        )!.value;
+    } else if (clearBodyFat ||
+        (bodyFatPct != null &&
+            (entry.bodyFatPct == null ||
+                (entry.bodyFatPct! - bodyFatPct).abs() > 0.05))) {
+      entry
+        ..bodyFatPct = bodyFatPct
+        ..bodyFatWatchPct = null
+        ..bodyFatScalePct = null;
+    }
 
     await isar.writeTxn(() => isar.weightEntrys.put(entry));
     ref.invalidateSelf();

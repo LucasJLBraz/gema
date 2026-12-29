@@ -22,18 +22,28 @@ const WeightEntrySchema = CollectionSchema(
       name: r'bodyFatPct',
       type: IsarType.double,
     ),
-    r'measuredOn': PropertySchema(
+    r'bodyFatScalePct': PropertySchema(
       id: 1,
+      name: r'bodyFatScalePct',
+      type: IsarType.double,
+    ),
+    r'bodyFatWatchPct': PropertySchema(
+      id: 2,
+      name: r'bodyFatWatchPct',
+      type: IsarType.double,
+    ),
+    r'measuredOn': PropertySchema(
+      id: 3,
       name: r'measuredOn',
       type: IsarType.dateTime,
     ),
     r'note': PropertySchema(
-      id: 2,
+      id: 4,
       name: r'note',
       type: IsarType.string,
     ),
     r'weightKg': PropertySchema(
-      id: 3,
+      id: 5,
       name: r'weightKg',
       type: IsarType.double,
     )
@@ -88,9 +98,11 @@ void _weightEntrySerialize(
   Map<Type, List<int>> allOffsets,
 ) {
   writer.writeDouble(offsets[0], object.bodyFatPct);
-  writer.writeDateTime(offsets[1], object.measuredOn);
-  writer.writeString(offsets[2], object.note);
-  writer.writeDouble(offsets[3], object.weightKg);
+  writer.writeDouble(offsets[1], object.bodyFatScalePct);
+  writer.writeDouble(offsets[2], object.bodyFatWatchPct);
+  writer.writeDateTime(offsets[3], object.measuredOn);
+  writer.writeString(offsets[4], object.note);
+  writer.writeDouble(offsets[5], object.weightKg);
 }
 
 WeightEntry _weightEntryDeserialize(
@@ -101,10 +113,12 @@ WeightEntry _weightEntryDeserialize(
 ) {
   final object = WeightEntry();
   object.bodyFatPct = reader.readDoubleOrNull(offsets[0]);
+  object.bodyFatScalePct = reader.readDoubleOrNull(offsets[1]);
+  object.bodyFatWatchPct = reader.readDoubleOrNull(offsets[2]);
   object.id = id;
-  object.measuredOn = reader.readDateTime(offsets[1]);
-  object.note = reader.readStringOrNull(offsets[2]);
-  object.weightKg = reader.readDouble(offsets[3]);
+  object.measuredOn = reader.readDateTime(offsets[3]);
+  object.note = reader.readStringOrNull(offsets[4]);
+  object.weightKg = reader.readDouble(offsets[5]);
   return object;
 }
 
@@ -118,10 +132,14 @@ P _weightEntryDeserializeProp<P>(
     case 0:
       return (reader.readDoubleOrNull(offset)) as P;
     case 1:
-      return (reader.readDateTime(offset)) as P;
+      return (reader.readDoubleOrNull(offset)) as P;
     case 2:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readDoubleOrNull(offset)) as P;
     case 3:
+      return (reader.readDateTime(offset)) as P;
+    case 4:
+      return (reader.readStringOrNull(offset)) as P;
+    case 5:
       return (reader.readDouble(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -451,6 +469,174 @@ extension WeightEntryQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.between(
         property: r'bodyFatPct',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatScalePctIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'bodyFatScalePct',
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatScalePctIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'bodyFatScalePct',
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatScalePctEqualTo(
+    double? value, {
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'bodyFatScalePct',
+        value: value,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatScalePctGreaterThan(
+    double? value, {
+    bool include = false,
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'bodyFatScalePct',
+        value: value,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatScalePctLessThan(
+    double? value, {
+    bool include = false,
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'bodyFatScalePct',
+        value: value,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatScalePctBetween(
+    double? lower,
+    double? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'bodyFatScalePct',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatWatchPctIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'bodyFatWatchPct',
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatWatchPctIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'bodyFatWatchPct',
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatWatchPctEqualTo(
+    double? value, {
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'bodyFatWatchPct',
+        value: value,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatWatchPctGreaterThan(
+    double? value, {
+    bool include = false,
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'bodyFatWatchPct',
+        value: value,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatWatchPctLessThan(
+    double? value, {
+    bool include = false,
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'bodyFatWatchPct',
+        value: value,
+        epsilon: epsilon,
+      ));
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterFilterCondition>
+      bodyFatWatchPctBetween(
+    double? lower,
+    double? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    double epsilon = Query.epsilon,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'bodyFatWatchPct',
         lower: lower,
         includeLower: includeLower,
         upper: upper,
@@ -802,6 +988,32 @@ extension WeightEntryQuerySortBy
     });
   }
 
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy> sortByBodyFatScalePct() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatScalePct', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy>
+      sortByBodyFatScalePctDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatScalePct', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy> sortByBodyFatWatchPct() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatWatchPct', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy>
+      sortByBodyFatWatchPctDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatWatchPct', Sort.desc);
+    });
+  }
+
   QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy> sortByMeasuredOn() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'measuredOn', Sort.asc);
@@ -850,6 +1062,32 @@ extension WeightEntryQuerySortThenBy
   QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy> thenByBodyFatPctDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'bodyFatPct', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy> thenByBodyFatScalePct() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatScalePct', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy>
+      thenByBodyFatScalePctDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatScalePct', Sort.desc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy> thenByBodyFatWatchPct() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatWatchPct', Sort.asc);
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QAfterSortBy>
+      thenByBodyFatWatchPctDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'bodyFatWatchPct', Sort.desc);
     });
   }
 
@@ -910,6 +1148,20 @@ extension WeightEntryQueryWhereDistinct
     });
   }
 
+  QueryBuilder<WeightEntry, WeightEntry, QDistinct>
+      distinctByBodyFatScalePct() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'bodyFatScalePct');
+    });
+  }
+
+  QueryBuilder<WeightEntry, WeightEntry, QDistinct>
+      distinctByBodyFatWatchPct() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'bodyFatWatchPct');
+    });
+  }
+
   QueryBuilder<WeightEntry, WeightEntry, QDistinct> distinctByMeasuredOn() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'measuredOn');
@@ -941,6 +1193,20 @@ extension WeightEntryQueryProperty
   QueryBuilder<WeightEntry, double?, QQueryOperations> bodyFatPctProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'bodyFatPct');
+    });
+  }
+
+  QueryBuilder<WeightEntry, double?, QQueryOperations>
+      bodyFatScalePctProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'bodyFatScalePct');
+    });
+  }
+
+  QueryBuilder<WeightEntry, double?, QQueryOperations>
+      bodyFatWatchPctProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'bodyFatWatchPct');
     });
   }
 
