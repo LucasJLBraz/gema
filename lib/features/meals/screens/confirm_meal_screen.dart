@@ -191,6 +191,25 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
             onPressed: _exit,
           ),
         ),
+        // Pinned, so saving never needs a scroll.
+        bottomNavigationBar: meal == null || pending || failed || suggested
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: ElevatedButton(
+                    onPressed: _leave,
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      backgroundColor: primary,
+                      foregroundColor: onPrimary,
+                    ),
+                    child: Text(
+                      widget.keepOnExit ? 'Pronto' : 'Salvar refeição',
+                    ),
+                  ),
+                ),
+              ),
         body: SafeArea(
           child: meal == null
               ? Center(
@@ -447,22 +466,6 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                               textSub: textSub,
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 24),
-
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: _leave,
-                            style: ElevatedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              backgroundColor: primary,
-                              foregroundColor: onPrimary,
-                            ),
-                            child: Text(
-                              widget.keepOnExit ? 'Pronto' : 'Salvar refeição',
-                            ),
-                          ),
                         ),
                       ],
                     ],

@@ -155,6 +155,8 @@ ThemeData buildTheme({required bool dark}) {
       brightness: dark ? Brightness.dark : Brightness.light,
       primary: primary,
       onPrimary: onPrimary,
+      // Snackbar action: the other theme's amber reads on the inverted surface.
+      inversePrimary: dark ? GemaColors.lightPrimary : GemaColors.darkPrimary,
       secondary: dark ? GemaColors.darkSecondary : GemaColors.lightSecondary,
       onSecondary: onPrimary,
       error: dark ? GemaColors.darkError : GemaColors.lightError,

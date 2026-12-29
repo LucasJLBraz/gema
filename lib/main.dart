@@ -6,6 +6,7 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'core/background/background_tasks.dart';
 import 'core/db/database.dart';
+import 'core/l10n/pt_br_localizations.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/router/app_router.dart';
 import 'core/share/share_intake.dart';
@@ -63,6 +64,9 @@ class _GemaAppState extends ConsumerState<GemaApp> with WidgetsBindingObserver {
       theme: buildTheme(dark: false),
       darkTheme: buildTheme(dark: true),
       themeMode: ThemeMode.system,
+      locale: gemaLocale,
+      supportedLocales: const [gemaLocale],
+      localizationsDelegates: gemaLocalizationsDelegates,
       routerConfig: router,
     );
   }

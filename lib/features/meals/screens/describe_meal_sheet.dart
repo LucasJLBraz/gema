@@ -119,6 +119,7 @@ class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
         : GemaColors.lightSurfaceVar;
 
     final canSubmit = _ctrl.text.trim().isNotEmpty && !_saving;
+    final errorColor = Theme.of(context).colorScheme.error;
 
     return Container(
       padding: EdgeInsets.fromLTRB(
@@ -166,7 +167,7 @@ class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 hintText:
-                    'Ex: uma laranja, 2 ovos mexidos com manteiga e café com leite',
+                    'Ex.: uma laranja, 2 ovos mexidos com manteiga e café com leite',
                 hintStyle: GemaTextStyles.body.copyWith(color: textSub),
                 filled: true,
                 fillColor: surfaceVar,
@@ -181,43 +182,24 @@ class _DescribeMealSheetState extends ConsumerState<DescribeMealSheet> {
             Row(
               children: [
                 if (_sttAvailable)
-                  GestureDetector(
-                    onTap: _toggleListening,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _listening
-                            ? Colors.redAccent.withValues(alpha: 0.15)
-                            : surfaceVar,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: _listening
-                              ? Colors.redAccent
-                              : Colors.transparent,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _listening ? Icons.mic : Icons.mic_none,
-                            size: 16,
-                            color: _listening ? Colors.redAccent : textSub,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _listening ? 'Ouvindo…' : 'Falar',
-                            style: GemaTextStyles.label.copyWith(
-                              color: _listening ? Colors.redAccent : textSub,
-                            ),
-                          ),
-                        ],
+                  OutlinedButton.icon(
+                    onPressed: _toggleListening,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      backgroundColor: _listening
+                          ? errorColor.withValues(alpha: 0.12)
+                          : surfaceVar,
+                      foregroundColor: _listening ? errorColor : textSub,
+                      side: BorderSide(
+                        color: _listening ? errorColor : Colors.transparent,
+                        width: 1.5,
                       ),
                     ),
+                    icon: Icon(
+                      _listening ? Icons.mic : Icons.mic_none,
+                      size: 18,
+                    ),
+                    label: Text(_listening ? 'Ouvindo…' : 'Falar'),
                   ),
                 const Spacer(),
                 FilledButton(

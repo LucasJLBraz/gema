@@ -77,7 +77,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
         setState(() {
-          _error = 'Câmera não disponível.';
+          _error = 'Câmera não disponível neste aparelho.';
           _initializing = false;
         });
         return;
@@ -90,9 +90,12 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       await _controller!.initialize();
       if (mounted) setState(() => _initializing = false);
     } catch (e) {
+      debugPrint('Camera init failed: $e');
       if (mounted) {
         setState(() {
-          _error = 'Erro ao iniciar câmera: $e';
+          _error =
+              'Não foi possível abrir a câmera. Confira a permissão de câmera '
+              'nas configurações do Android.';
           _initializing = false;
         });
       }
@@ -117,7 +120,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       final xFile = await _controller!.takePicture();
       await _handleCapturedPhoto(xFile.path);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Erro ao capturar: $e');
+      debugPrint('Capture failed: $e');
+      if (mounted) {
+        setState(() => _error = 'Não foi possível tirar a foto.');
+      }
     } finally {
       if (mounted) setState(() => _capturing = false);
     }
@@ -130,7 +136,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       await _controller!.setFlashMode(next ? FlashMode.torch : FlashMode.off);
       if (mounted) setState(() => _flashOn = next);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Erro ao ajustar o flash: $e');
+      debugPrint('Flash failed: $e');
+      if (mounted) {
+        setState(() => _error = 'Não foi possível ajustar o flash.');
+      }
     }
   }
 
@@ -244,8 +253,19 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 16),
-                      ElevatedButton(
+                      if (widget.sharedPath == null) ...[
+                        ElevatedButton.icon(
+                          onPressed: _pickFromGallery,
+                          icon: const Icon(Icons.photo_library_outlined),
+                          label: const Text('Escolher da galeria'),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      TextButton(
                         onPressed: () => context.pop(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                        ),
                         child: const Text('Voltar'),
                       ),
                     ],
@@ -281,12 +301,13 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back, color: Colors.white),
+                      tooltip: 'Voltar',
                       onPressed: () => context.pop(),
                     ),
                     if (widget.sharedPath == null)
                       _CircleBtn(
                         icon: _flashOn ? Icons.flash_on : Icons.flash_off,
-                        size: 44,
+                        size: 48,
                         onTap: _toggleFlash,
                         tooltip: _flashOn ? 'Desligar flash' : 'Ligar flash',
                       ),
@@ -313,28 +334,32 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                       ),
 
                       // Shutter
-                      GestureDetector(
-                        onTap: _capture,
-                        child: Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                            border: Border.all(color: primary, width: 4),
-                          ),
-                          child: _capturing
-                              ? const Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 3,
+                      Semantics(
+                        button: true,
+                        label: 'Tirar foto',
+                        child: GestureDetector(
+                          onTap: _capture,
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                              border: Border.all(color: primary, width: 4),
+                            ),
+                            child: _capturing
+                                ? const Padding(
+                                    padding: EdgeInsets.all(20),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 3,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.camera_alt,
+                                    size: 32,
+                                    color: Colors.black,
                                   ),
-                                )
-                              : const Icon(
-                                  Icons.camera_alt,
-                                  size: 32,
-                                  color: Colors.black,
-                                ),
+                          ),
                         ),
                       ),
 
@@ -514,6 +539,7 @@ class _MealContextSheetState extends State<MealContextSheet> {
                               ? GemaColors.darkError
                               : GemaColors.darkTextSub,
                         ),
+                        tooltip: _listening ? 'Parar de ouvir' : 'Falar',
                         onPressed: _toggleListening,
                       )
                     : null,

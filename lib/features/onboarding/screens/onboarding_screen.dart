@@ -116,7 +116,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         bodyFatPct: bf,
       );
       final tdee = bmr * _activityFactor;
-      final kcalTarget = (tdee - deficit).round().clamp(1200, 9999);
+      final kcalTarget = (tdee - _goalType.adjustment(deficit)).round().clamp(
+        1200,
+        9999,
+      );
       final macros = macrosFromKcal(kcalTarget);
 
       final goal = Goal()
@@ -155,77 +158,91 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            _StepIndicator(current: _page, total: 4, primary: primary),
-            Expanded(
-              child: PageView(
-                controller: _pageController,
-                physics: const NeverScrollableScrollPhysics(),
-                onPageChanged: (i) => setState(() => _page = i),
-                children: [
-                  _StepPhysical(
-                    weightCtrl: _weightCtrl,
-                    heightCtrl: _heightCtrl,
-                    ageCtrl: _ageCtrl,
-                    isMale: _isMale,
-                    onGenderChanged: (v) => setState(() => _isMale = v),
-                  ),
-                  _StepBodyComp(bfCtrl: _bfCtrl),
-                  _StepGoal(
-                    goalType: _goalType,
-                    targetWeightCtrl: _targetWeightCtrl,
-                    deficitCtrl: _deficitCtrl,
-                    activityFactor: _activityFactor,
-                    onGoalTypeChanged: (v) => setState(() => _goalType = v),
-                    onActivityChanged: (v) =>
-                        setState(() => _activityFactor = v),
-                  ),
-                  _StepConfig(
-                    apiKeyCtrl: _apiKeyCtrl,
-                    visible: _apiKeyVisible,
-                    onToggleVisibility: () =>
-                        setState(() => _apiKeyVisible = !_apiKeyVisible),
-                  ),
-                ],
+    // System back returns one step instead of leaving the setup.
+    return PopScope(
+      canPop: _page == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _pageController.previousPage(
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeInOut,
+          );
+        }
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              _StepIndicator(current: _page, total: 4, primary: primary),
+              Expanded(
+                child: PageView(
+                  controller: _pageController,
+                  physics: const NeverScrollableScrollPhysics(),
+                  onPageChanged: (i) => setState(() => _page = i),
+                  children: [
+                    _StepPhysical(
+                      weightCtrl: _weightCtrl,
+                      heightCtrl: _heightCtrl,
+                      ageCtrl: _ageCtrl,
+                      isMale: _isMale,
+                      onGenderChanged: (v) => setState(() => _isMale = v),
+                    ),
+                    _StepBodyComp(bfCtrl: _bfCtrl),
+                    _StepGoal(
+                      goalType: _goalType,
+                      targetWeightCtrl: _targetWeightCtrl,
+                      deficitCtrl: _deficitCtrl,
+                      activityFactor: _activityFactor,
+                      onGoalTypeChanged: (v) => setState(() => _goalType = v),
+                      onActivityChanged: (v) =>
+                          setState(() => _activityFactor = v),
+                    ),
+                    _StepConfig(
+                      apiKeyCtrl: _apiKeyCtrl,
+                      visible: _apiKeyVisible,
+                      onToggleVisibility: () =>
+                          setState(() => _apiKeyVisible = !_apiKeyVisible),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            if (_error != null)
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: SizedBox(
-                width: double.infinity,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([
-                    _weightCtrl,
-                    _heightCtrl,
-                    _ageCtrl,
-                    _deficitCtrl,
-                    _apiKeyCtrl,
-                  ]),
-                  builder: (context, _) => ElevatedButton(
-                    onPressed: _saving || !_canAdvance() ? null : _next,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(_page < 3 ? 'Continuar' : 'Começar'),
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _weightCtrl,
+                      _heightCtrl,
+                      _ageCtrl,
+                      _deficitCtrl,
+                      _apiKeyCtrl,
+                    ]),
+                    builder: (context, _) => ElevatedButton(
+                      onPressed: _saving || !_canAdvance() ? null : _next,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(_page < 3 ? 'Continuar' : 'Começar'),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -300,7 +317,7 @@ class _StepPhysical extends StatelessWidget {
             context,
             weightCtrl,
             'Peso atual (kg)',
-            TextInputType.number,
+            const TextInputType.numberWithOptions(decimal: true),
             key: const Key('onboarding-weight-field'),
           ),
           const SizedBox(height: 14),
@@ -308,7 +325,7 @@ class _StepPhysical extends StatelessWidget {
             context,
             heightCtrl,
             'Altura (cm)',
-            TextInputType.number,
+            const TextInputType.numberWithOptions(decimal: true),
             key: const Key('onboarding-height-field'),
           ),
           const SizedBox(height: 14),
@@ -361,7 +378,7 @@ class _StepBodyComp extends StatelessWidget {
             context,
             bfCtrl,
             '% gordura corporal (opcional)',
-            TextInputType.number,
+            const TextInputType.numberWithOptions(decimal: true),
           ),
           const SizedBox(height: 14),
           TextButton(
@@ -415,6 +432,11 @@ class _StepGoal extends StatelessWidget {
               ButtonSegment(value: GoalType.maintain, label: Text('Manter')),
               ButtonSegment(value: GoalType.bulk, label: Text('Ganhar')),
             ],
+            // The check icon would break "Emagrecer" in two lines.
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
             selected: {goalType},
             onSelectionChanged: (s) => onGoalTypeChanged(s.first),
           ),
@@ -423,7 +445,7 @@ class _StepGoal extends StatelessWidget {
             context,
             targetWeightCtrl,
             'Peso-alvo (kg, opcional)',
-            TextInputType.number,
+            const TextInputType.numberWithOptions(decimal: true),
           ),
           if (goalType != GoalType.maintain) ...[
             const SizedBox(height: 14),

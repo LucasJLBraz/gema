@@ -87,9 +87,15 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   double get _grams =>
       double.tryParse(_gramsCtrl.text.replaceAll(',', '.')) ?? 0;
 
+  String? _kcalError;
+
   Future<void> _save() async {
     final kcal = int.tryParse(_kcalCtrl.text) ?? 0;
-    if (kcal <= 0 || _saving) return;
+    if (_saving) return;
+    if (kcal <= 0) {
+      setState(() => _kcalError = 'Informe as calorias');
+      return;
+    }
     setState(() => _saving = true);
     final hit = _hit;
     var carb = 0;
@@ -207,9 +213,14 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             decoration: const InputDecoration(
               labelText: 'Calorias (kcal)',
               hintText: 'Ex.: 500',
-            ),
+            ).copyWith(errorText: _kcalError),
             onChanged: (_) {
-              if (_byGrams) setState(() => _byGrams = false);
+              if (_byGrams || _kcalError != null) {
+                setState(() {
+                  _byGrams = false;
+                  _kcalError = null;
+                });
+              }
             },
           ),
           const SizedBox(height: 14),
