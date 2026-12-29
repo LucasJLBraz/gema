@@ -53,6 +53,18 @@ class _FakeMealQueueNotifier extends MealQueueNotifier {
 
   @override
   Future<void> retryMeal(int mealId) async => retriedMealId = mealId;
+
+  String? judgedSlotId;
+
+  @override
+  Future<bool> judgeAsPlanSlot(
+    int mealId, {
+    required String planRef,
+    required String slotId,
+  }) async {
+    judgedSlotId = slotId;
+    return true;
+  }
 }
 
 const _mealId = 42;
@@ -282,6 +294,54 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a suggestion of the wrong slot can be moved', (tester) async {
+    final fake = await pumpSuggestion(tester, PlanDetail.empty);
+    await tapVisible(tester, find.text('É outra refeição'));
+
+    expect(find.text('Qual refeição foi?'), findsOneWidget);
+    // The slot it already is is not offered.
+    expect(find.byType(ListTile), findsOneWidget);
+    await tapVisible(tester, find.text('Café da manhã'));
+    expect(fake.judgedSlotId, 'cafe');
+  });
+
+  testWidgets('an estimate can be turned into a plan meal', (tester) async {
+    final fake = await pumpConfirmScreen(
+      tester,
+      plan: parsePlanJson(
+        File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
+      ).doc!,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..userNote = 'pão com ovo',
+    );
+    await tapVisible(tester, find.text('É uma refeição do plano'));
+    await tapVisible(tester, find.text('Café da manhã'));
+    expect(fake.judgedSlotId, 'cafe');
+  });
+
+  testWidgets('nothing recognized cannot be recorded as is', (tester) async {
+    final plan = parsePlanJson(
+      File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
+    ).doc!;
+    await pumpConfirmScreen(
+      tester,
+      plan: plan,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.provisional
+        ..planRef = plan.ref
+        ..planSlotId = 'jantar'
+        ..planVariantId = 'prato'
+        ..planSelectionJson = '{"carne":[],"salada":[]}',
+    );
+    expect(find.text('Não reconheci os alimentos'), findsOneWidget);
+    final button = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Foi isso, registrar'),
+    );
+    expect(button.onPressed, isNull);
+  });
 
   testWidgets('a portion chip applies in one tap', (tester) async {
     final fake = await pumpSuggestion(

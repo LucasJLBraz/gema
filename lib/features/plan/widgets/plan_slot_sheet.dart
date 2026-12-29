@@ -370,6 +370,18 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
     }
   }
 
+  void _judgeByPhoto() {
+    final router = GoRouter.maybeOf(context);
+    final route = judgePhotoRoute(
+      widget.plan,
+      widget.slot,
+      eatenAt: _eatenAt,
+      returnTo: widget.returnTo,
+    );
+    Navigator.of(context).pop();
+    router?.push(route);
+  }
+
   Future<void> _showAteSomethingElse() async {
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -559,6 +571,13 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
                         style: GemaTextStyles.headline.copyWith(color: text),
                       ),
                     ),
+                    if (widget.editing == null)
+                      IconButton(
+                        tooltip: 'Avaliar porções pela foto',
+                        onPressed: _saving ? null : _judgeByPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        color: primary,
+                      ),
                     TextButton.icon(
                       onPressed: _pickTime,
                       icon: const Icon(Icons.schedule, size: 18),

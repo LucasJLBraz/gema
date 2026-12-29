@@ -23,6 +23,7 @@ class PlanSuggestionCard extends StatelessWidget {
     required this.onPortion,
     required this.onRemoveExtra,
     required this.onAdjust,
+    required this.onOtherSlot,
     required this.onReject,
   });
 
@@ -40,6 +41,9 @@ class PlanSuggestionCard extends StatelessWidget {
   final void Function(String groupId, PlanPortion portion)? onPortion;
   final ValueChanged<PlanExtra>? onRemoveExtra;
   final VoidCallback? onAdjust;
+
+  /// Right plan, wrong meal of it. `null` hides the button.
+  final VoidCallback? onOtherSlot;
   final VoidCallback? onReject;
 
   @override
@@ -54,6 +58,7 @@ class PlanSuggestionCard extends StatelessWidget {
       for (final g in variant.groups)
         if (g.min > 0 && (selection[g.id] ?? const []).isEmpty) g.label,
     ];
+    final nothingSeen = !hasPlanSelection(selection);
     final offPlan = detail.offPlan || detail.extras.isNotEmpty;
 
     return Column(
@@ -67,7 +72,11 @@ class PlanSuggestionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  offPlan ? 'Quase tudo do seu plano' : 'Parece o seu plano',
+                  nothingSeen
+                      ? 'Não reconheci os alimentos'
+                      : offPlan
+                      ? 'Quase tudo do seu plano'
+                      : 'Parece o seu plano',
                   style: GemaTextStyles.label.copyWith(color: primary),
                 ),
                 const SizedBox(height: 6),
@@ -149,7 +158,14 @@ class PlanSuggestionCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(offPlanUnknownText, style: bodySub),
                 ],
-                if (notSeen.isNotEmpty) ...[
+                if (nothingSeen) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Nenhum alimento desta refeição do plano foi reconhecido. '
+                    'Toque em Ajustar para marcar o que comeu.',
+                    style: bodySub,
+                  ),
+                ] else if (notSeen.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
                     'Não identifiquei: ${notSeen.join(', ')}. '
@@ -162,12 +178,29 @@ class PlanSuggestionCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        OutlinedButton(
-          onPressed: onAdjust,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
-          child: const Text('Ajustar'),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: onAdjust,
+                style: _halfButton,
+                child: const Text('Ajustar'),
+              ),
+            ),
+            if (onOtherSlot != null) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: onOtherSlot,
+                  style: _halfButton,
+                  child: const Text(
+                    'É outra refeição',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 4),
         TextButton(
@@ -179,6 +212,11 @@ class PlanSuggestionCard extends StatelessWidget {
     );
   }
 }
+
+final _halfButton = OutlinedButton.styleFrom(
+  minimumSize: const Size.fromHeight(48),
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+);
 
 /// One recognized food with its portion: a chip applies on the first tap.
 class _FoodRow extends StatelessWidget {

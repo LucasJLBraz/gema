@@ -20,6 +20,7 @@ class CaptureScreen extends ConsumerStatefulWidget {
     super.key,
     this.planRef,
     this.planSlotId,
+    this.judgePlan = false,
     this.eatenAt,
     this.returnTo,
     this.sharedPath,
@@ -27,6 +28,10 @@ class CaptureScreen extends ConsumerStatefulWidget {
 
   final String? planRef;
   final String? planSlotId;
+
+  /// The meal is [planSlotId] and the photo tells the portions; otherwise it
+  /// was something else eaten in its place.
+  final bool judgePlan;
   final DateTime? eatenAt;
   final String? returnTo;
 
@@ -212,7 +217,9 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           capturedAt: widget.eatenAt ?? photoTime,
           planRef: widget.planRef,
           planSlotId: widget.planSlotId,
-          planFollowed: widget.planSlotId != null ? false : null,
+          planFollowed: widget.planSlotId == null || widget.judgePlan
+              ? null
+              : false,
         );
 
     if (mounted) {

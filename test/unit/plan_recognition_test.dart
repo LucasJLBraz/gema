@@ -72,6 +72,54 @@ void main() {
     });
   });
 
+  test('a chosen slot limits the questions and always gives a match', () {
+    final questions = buildPlanQuestions(_plan, slotId: 'cafe');
+    expect(questions.keys, everyElement(startsWith('s0')));
+
+    // Far below the threshold, and another slot fits better.
+    final weak = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: evening,
+      slotId: 'cafe',
+      answers: _nothing()
+        ..['s0v0g0'] = {
+          'type': 'choice',
+          'probabilities': {'o0': 0.3, 'other': 0.2},
+        }
+        ..['s1v0g0'] = _choice('o0')
+        ..['s1v0g1'] = _choice('o0')
+        ..['s1v0'] = _covered(),
+    )!;
+    expect(weak.slot.id, 'cafe');
+    expect(weak.selection, {
+      'carbo': ['pao'],
+      'proteina': isEmpty,
+    });
+    expect(weak.offPlan, isTrue);
+
+    final nothing = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: evening,
+      slotId: 'cafe',
+      answers: const {},
+    )!;
+    expect(nothing.selection.values, everyElement(isEmpty));
+  });
+
+  test('a chosen slot still picks its best variant', () {
+    final slot = _plan.slots[1];
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: morning,
+      slotId: slot.id,
+      answers: _nothing()
+        ..['s1v1g0'] = _choice('o0')
+        ..['s1v1'] = _covered(),
+    )!;
+    expect(match.variant.id, slot.variants[1].id);
+    expect(match.offPlan, isFalse);
+  });
+
   test('matches the slot, variant and options seen in the meal', () {
     final match = interpretPlanAnswers(
       plan: _plan,

@@ -82,6 +82,7 @@ GoRouter router(Ref ref) {
           return CaptureScreen(
             planRef: qp['planRef'],
             planSlotId: qp['planSlotId'],
+            judgePlan: qp['judge'] == '1',
             eatenAt: _parseEatenAt(qp['eatenAtMs']),
             returnTo: qp['returnTo'],
             sharedPath: state.extra is String ? state.extra! as String : null,

@@ -343,6 +343,19 @@ bool isPlanSuggestion(Meal meal) =>
     meal.status == MealStatus.provisional &&
     meal.planSelectionJson != null;
 
+/// Whether [selection] holds any food.
+bool hasPlanSelection(Map<String, List<String>> selection) =>
+    selection.values.any((ids) => ids.isNotEmpty);
+
+/// Whether the AI can judge [meal] against a plan slot the user picks: it needs
+/// a photo or the user's own description, and must not be in the queue already.
+bool canJudgeAsPlanSlot(Meal meal) =>
+    meal.status != MealStatus.queued &&
+    meal.status != MealStatus.processing &&
+    (meal.source == MealSource.aiPhoto || meal.source == MealSource.plan) &&
+    (meal.photoPath != null ||
+        (meal.source == MealSource.aiPhoto && meal.userNote.isNotEmpty));
+
 /// Decodes `Meal.planSelectionJson`, returning an empty map when malformed.
 Map<String, List<String>> decodePlanSelection(String? raw) {
   if (raw == null) return const {};

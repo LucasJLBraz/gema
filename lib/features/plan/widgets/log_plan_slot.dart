@@ -29,6 +29,23 @@ Future<void> logPlanSlot(
     );
 }
 
+/// Camera route that records [slot] with the portions judged from the photo.
+String judgePhotoRoute(
+  PlanDoc plan,
+  PlanSlot slot, {
+  required String returnTo,
+  DateTime? eatenAt,
+}) => Uri(
+  path: '/capture',
+  queryParameters: {
+    'planRef': plan.ref,
+    'planSlotId': slot.id,
+    'judge': '1',
+    if (eatenAt != null) 'eatenAtMs': '${eatenAt.millisecondsSinceEpoch}',
+    'returnTo': returnTo,
+  },
+).toString();
+
 SnackBar planLoggedSnackBar(PlanSlot slot, VoidCallback onUndo) => SnackBar(
   content: Text('${slot.label}: registro feito.'),
   duration: const Duration(seconds: 6),

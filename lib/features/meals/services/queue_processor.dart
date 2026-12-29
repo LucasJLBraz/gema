@@ -55,6 +55,9 @@ typedef PlanRefiner =
 /// A match that holds off-plan food or an unsure portion gets a second, slower
 /// analysis (`planRefining`) once no meal is queued. It never changes the meal's
 /// status.
+///
+/// A queued meal with a `planSlotId` and no `planFollowed` was assigned to that
+/// slot by the user: the plan check only looks inside it and always suggests it.
 class QueueProcessor {
   QueueProcessor._({
     Isar Function()? isarProvider,
@@ -134,7 +137,8 @@ class QueueProcessor {
   }) async {
     final plan = await loadActivePlanDoc(db);
     if (plan == null) return null;
-    final questions = buildPlanQuestions(plan);
+    final slotId = meal.planSlotId;
+    final questions = buildPlanQuestions(plan, slotId: slotId);
     if (questions.isEmpty) return null;
 
     final answers = await callDecisions(
@@ -145,6 +149,14 @@ class QueueProcessor {
     );
 
     final eatenAt = meal.capturedAt;
+    if (slotId != null) {
+      return interpretPlanAnswers(
+        plan: plan,
+        answers: answers,
+        eatenAt: eatenAt,
+        slotId: slotId,
+      );
+    }
     final sameDay = await db.meals
         .filter()
         .capturedAtBetween(
@@ -339,7 +351,9 @@ class QueueProcessor {
 
           if (!await _isProcessing(db, meal.id)) continue;
 
-          final match = timeouts.containsKey(meal.id)
+          // The check is optional, unless the user chose the slot.
+          final maxChecks = meal.planSlotId == null ? 1 : 3;
+          final match = (timeouts[meal.id] ?? 0) >= maxChecks
               ? null
               : await _recognizePlan(db, apiKey, meal);
           if (_paused || _epoch != runEpoch) break;
@@ -478,12 +492,14 @@ class QueueProcessor {
   /// Optional shortcut: failures fall back to the generative path, except being
   /// offline, which the caller handles once for both calls. Skipped when the
   /// user already said whether this meal follows the plan, and on rate-limit
-  /// retries.
+  /// retries. With a slot chosen by the user it is what they asked for, so rate
+  /// limits and timeouts are tried again.
   Future<PlanMatch?> _recognizePlan(Isar db, String? apiKey, Meal meal) async {
+    final chosen = meal.planSlotId != null;
     if (apiKey == null ||
         apiKey.isEmpty ||
         meal.planFollowed != null ||
-        meal.retryCount > 0) {
+        (meal.retryCount > 0 && !chosen)) {
       return null;
     }
     try {
@@ -493,6 +509,10 @@ class QueueProcessor {
     } on SocketException {
       rethrow;
     } catch (e) {
+      if (chosen && e is TimeoutException) rethrow;
+      if (chosen && e is gemini.GeminiApiException && e.statusCode == 429) {
+        throw const gemini.GeminiRateLimitException(30);
+      }
       debugPrint('[QueueProcessor] plan check skipped: $e');
       return null;
     }
@@ -501,9 +521,12 @@ class QueueProcessor {
   /// Stores [match] as an unconfirmed suggestion (see [isPlanSuggestion]).
   /// The user's note is kept so a rejected match can still use it.
   Future<void> _applyPlanMatch(Isar db, Meal meal, PlanMatch match) async {
-    // A second look only helps with a doubtful portion when there is a photo.
+    // A second look only helps with portions when there is a photo. It always
+    // runs for a slot the user chose: they want the portions judged.
     final refine =
-        match.offPlan || (match.portionDoubt && meal.photoPath != null);
+        match.offPlan ||
+        (meal.photoPath != null &&
+            (match.portionDoubt || meal.planSlotId != null));
     applyPlanDetail(
       meal,
       plan: match.plan,
@@ -762,6 +785,8 @@ class QueueProcessor {
             : result.mealSummary
         ..status = MealStatus.done
         ..updatedAt = DateTime.now();
+      // The plan check of a chosen slot failed: eaten then, but not as planned.
+      if (meal.planSlotId != null) meal.planFollowed ??= false;
       await db.meals.put(meal);
 
       final compObjects = result.components.map((c) {
