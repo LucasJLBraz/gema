@@ -49,6 +49,28 @@ bool isValidNotificationRoute(String? payload) {
   return false;
 }
 
+const _ateActionPrefix = 'ate:';
+
+/// Id of the "Comi" action on a meal reminder. It carries the local day because
+/// a notification can sit in the tray until the next morning.
+String ateActionId(DateTime day) => '$_ateActionPrefix${isoDay(day)}';
+
+String isoDay(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}-'
+    '${day.month.toString().padLeft(2, '0')}-'
+    '${day.day.toString().padLeft(2, '0')}';
+
+/// Route for a tapped notification: the reminder itself opens the meal, its
+/// "Comi" action also asks the plan screen to record it (`&ate=<day>`).
+String? routeForNotificationTap(String? payload, String? actionId) {
+  if (payload == null ||
+      actionId == null ||
+      !actionId.startsWith(_ateActionPrefix)) {
+    return payload;
+  }
+  return '$payload&ate=${actionId.substring(_ateActionPrefix.length)}';
+}
+
 /// Abstraction over the native notification plugin so scheduling, cancellation,
 /// permission prompts, and deep-link payloads can be tested deterministically.
 abstract class NotificationPlatformAdapter {
@@ -100,7 +122,9 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
     await _plugin.initialize(
       settings,
       onDidReceiveNotificationResponse: (response) {
-        onSelectNotification(response.payload);
+        onSelectNotification(
+          routeForNotificationTap(response.payload, response.actionId),
+        );
       },
     );
 
@@ -135,7 +159,8 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
 
     final launchDetails = await _plugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true) {
-      return launchDetails?.notificationResponse?.payload;
+      final response = launchDetails?.notificationResponse;
+      return routeForNotificationTap(response?.payload, response?.actionId);
     }
     return null;
   }
@@ -186,6 +211,15 @@ class FlutterLocalNotificationsAdapter implements NotificationPlatformAdapter {
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
           icon: '@mipmap/ic_launcher',
+          actions: [
+            if (payload != null && payload.startsWith('/plan?slot='))
+              AndroidNotificationAction(
+                ateActionId(scheduledUtc.toLocal()),
+                'Comi',
+                // Opens the app, so the record is visible and can be undone.
+                showsUserInterface: true,
+              ),
+          ],
         ),
       ),
       uiLocalNotificationDateInterpretation:

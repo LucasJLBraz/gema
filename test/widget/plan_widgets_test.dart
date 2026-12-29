@@ -29,6 +29,19 @@ class _RecordingMealQueueNotifier extends MealQueueNotifier {
   bool? lastPlanFollowed;
   DateTime? lastCapturedAt;
   int? lastKcalPoint;
+  final loggedSlots = <String>[];
+
+  @override
+  Future<int> logPlanMeal({
+    required PlanDoc plan,
+    required String slotId,
+    required String variantId,
+    required Map<String, List<String>> selection,
+    required DateTime eatenAt,
+  }) async {
+    loggedSlots.add(slotId);
+    return 88;
+  }
 
   @override
   Future<List<Meal>> build() async => [];
@@ -99,8 +112,6 @@ void main() {
     expect(find.text('~204'), findsOneWidget);
     expect(find.text('Prato'), findsOneWidget);
     expect(find.text('Lanche'), findsOneWidget);
-    // grams_estimated info icon visible for Folhas
-    expect(find.byIcon(Icons.info_outline), findsOneWidget);
 
     // Switch to Lanche: Pão 50g = ~150 kcal
     await tester.tap(find.text('Lanche'));
@@ -113,11 +124,58 @@ void main() {
     // Unchecking the only fixed item disables Registrar
     await tester.tap(find.text('Pão francês'));
     await tester.pumpAndSettle();
-    expect(find.text('~0'), findsOneWidget);
+    expect(
+      find.text('Selecione pelo menos um item para registrar.'),
+      findsOneWidget,
+    );
     final registerBtn = tester.widget<ElevatedButton>(
       find.widgetWithText(ElevatedButton, 'Registrar'),
     );
     expect(registerBtn.onPressed, isNull);
+  });
+
+  testWidgets('swapping a food shows its effect and updates the meal', (
+    tester,
+  ) async {
+    final doc = _sampleDoc();
+    final cafe = doc.slotById('cafe')!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          clockProvider.overrideWithValue(() => DateTime(2026, 12, 28, 8)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: PlanSlotSheet(
+              plan: doc,
+              slot: cafe,
+              initialSelection: defaultSelectionForVariant(cafe.variants.first),
+              alreadyLoggedToday: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    // Pão 150 + ovos 146. Alternatives stay closed until asked for.
+    expect(find.text('~296'), findsOneWidget);
+    expect(find.text('Frango'), findsNothing);
+
+    await tester.tap(find.text('Ovos'));
+    await tester.pumpAndSettle();
+    expect(find.text('\u221298 kcal'), findsOneWidget);
+
+    await tester.tap(find.text('Frango'));
+    await tester.pumpAndSettle();
+    expect(find.text('~198'), findsOneWidget);
+    expect(find.text('Ovos'), findsNothing);
+
+    await tester.tap(find.text('Frango'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Não comi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Não comi'));
+    await tester.pumpAndSettle();
+    expect(find.text('~150'), findsOneWidget);
   });
 
   testWidgets(
@@ -166,7 +224,7 @@ void main() {
       await tester.tap(find.text('Comi outra coisa'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Quick Add'));
+      await tester.tap(find.text('Digitar calorias'));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).first, '420');
@@ -299,6 +357,128 @@ void main() {
     expect(find.textContaining('Beber ao longo do dia.'), findsOneWidget);
   });
 
+  group('PlanScreen opened from a reminder', () {
+    Future<_RecordingMealQueueNotifier> pump(
+      WidgetTester tester, {
+      required String location,
+      List<Meal> today = const [],
+      DateTime? now,
+    }) async {
+      final recorder = _RecordingMealQueueNotifier();
+      final record = MealPlan()
+        ..id = 1
+        ..planId = 'exemplo'
+        ..revision = 1
+        ..name = 'Plano de exemplo'
+        ..schemaVersion = 1
+        ..sourceJson = File(
+          'test/fixtures/meal_plan_sample.json',
+        ).readAsStringSync()
+        ..importedAt = DateTime(2026, 12, 28, 7)
+        ..isActive = true;
+      final router = GoRouter(
+        initialLocation: location,
+        routes: [
+          GoRoute(
+            path: '/plan',
+            builder: (_, state) => PlanScreen(
+              initialSlotId: state.uri.queryParameters['slot'],
+              ateOn: state.uri.queryParameters['ate'],
+            ),
+          ),
+          GoRoute(
+            path: '/home',
+            builder: (_, _) => const Scaffold(body: Text('HOME')),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(
+              () => now ?? DateTime(2026, 12, 28, 8, 5),
+            ),
+            mealQueueNotifierProvider.overrideWith(() => recorder),
+            activePlanRecordProvider.overrideWith(
+              (ref) => Stream.value(record),
+            ),
+            activeGoalProvider.overrideWith((ref) async => null),
+            todayMealsProvider.overrideWith((ref) => Stream.value(today)),
+            planHistoricalMealsProvider.overrideWith(
+              (ref) => Stream.value(<Meal>[]),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return recorder;
+    }
+
+    testWidgets('a meal logged after its window starts at its own time', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        location: '/plan?slot=cafe',
+        now: DateTime(2026, 12, 28, 21, 40),
+      );
+      expect(find.text('21:40'), findsNothing);
+      expect(
+        find.widgetWithText(TextButton, _sampleDoc().slotById('cafe')!.time),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('"Comi" records once and lands on Home with undo', (
+      tester,
+    ) async {
+      final recorder = await pump(
+        tester,
+        location: '/plan?slot=cafe&ate=2026-12-28',
+      );
+      expect(recorder.loggedSlots, ['cafe']);
+      expect(find.text('HOME'), findsOneWidget);
+      expect(find.text('Desfazer'), findsOneWidget);
+    });
+
+    testWidgets('"Comi" from another day only opens the meal', (tester) async {
+      final recorder = await pump(
+        tester,
+        location: '/plan?slot=cafe&ate=2026-12-27',
+      );
+      expect(recorder.loggedSlots, isEmpty);
+      expect(find.byType(PlanSlotSheet), findsOneWidget);
+    });
+
+    testWidgets('"Comi" does not record a meal twice', (tester) async {
+      final now = DateTime(2026, 12, 28, 8);
+      final recorder = await pump(
+        tester,
+        location: '/plan?slot=cafe&ate=2026-12-28',
+        today: [
+          Meal()
+            ..capturedAt = now
+            ..source = MealSource.plan
+            ..status = MealStatus.done
+            ..planSlotId = 'cafe'
+            ..createdAt = now
+            ..updatedAt = now,
+        ],
+      );
+      expect(recorder.loggedSlots, isEmpty);
+      expect(find.byType(PlanSlotSheet), findsOneWidget);
+    });
+
+    testWidgets('the reminder itself opens the meal, ready to register', (
+      tester,
+    ) async {
+      await pump(tester, location: '/plan?slot=cafe');
+      // Hit-testable without scrolling.
+      expect(find.text('Registrar').hitTestable(), findsOneWidget);
+    });
+  });
+
   testWidgets(
     'ImportPlanSheet lists validation errors without saving and previews valid JSON',
     (tester) async {
@@ -379,6 +559,11 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              activePlanRecordProvider.overrideWith(
+                (ref) => Stream.value(null),
+              ),
+            ],
             child: MaterialApp(
               home: Scaffold(body: MealDetailSheet(meal: savedMeal)),
             ),

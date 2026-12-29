@@ -52,8 +52,10 @@ GoRouter router(Ref ref) {
           GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
           GoRoute(
             path: '/plan',
-            builder: (_, state) =>
-                PlanScreen(initialSlotId: state.uri.queryParameters['slot']),
+            builder: (_, state) => PlanScreen(
+              initialSlotId: state.uri.queryParameters['slot'],
+              ateOn: state.uri.queryParameters['ate'],
+            ),
           ),
           GoRoute(path: '/history', builder: (_, _) => const HistoryScreen()),
           GoRoute(

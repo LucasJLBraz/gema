@@ -79,7 +79,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Quick Add', style: Theme.of(context).textTheme.headlineMedium),
+          Text(
+            'Digitar calorias',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
           const SizedBox(height: 20),
           if (widget.planSlotId == null) const RecurringMealSuggestions(),
           TextField(
@@ -88,7 +91,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             autofocus: true,
             decoration: const InputDecoration(
               labelText: 'Calorias (kcal)',
-              hintText: '500',
+              hintText: 'Ex.: 500',
             ),
           ),
           const SizedBox(height: 14),
@@ -96,7 +99,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             controller: _noteCtrl,
             decoration: const InputDecoration(
               labelText: 'Descrição (opcional)',
-              hintText: 'Ex: arroz com frango',
+              hintText: 'Ex.: arroz com frango',
             ),
           ),
           const SizedBox(height: 20),

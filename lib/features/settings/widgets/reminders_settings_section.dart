@@ -220,79 +220,83 @@ class _RemindersSettingsSectionState
                   ),
                 ],
               ),
-              Divider(height: 20, color: divider),
-              Text(
-                'Intervalo',
-                style: GemaTextStyles.micro.copyWith(
-                  color: widget.textSub,
-                  letterSpacing: 0,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  for (final minutes in allowedWaterReminderIntervals)
-                    ChoiceChip(
-                      key: Key('water-interval-$minutes'),
-                      label: Text(_intervalLabel(minutes)),
-                      selected: waterSetting.intervalMinutes == minutes,
-                      selectedColor: widget.primary.withValues(alpha: 0.2),
-                      onSelected: waterSetting.enabled
-                          ? (_) => ref
-                                .read(reminderSettingsNotifierProvider.notifier)
-                                .setWaterIntervalMinutes(minutes)
-                          : null,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Janela ativa',
-                style: GemaTextStyles.micro.copyWith(
-                  color: widget.textSub,
-                  letterSpacing: 0,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _TimeWindowButton(
-                      key: const Key('water-window-start'),
-                      label: 'Início',
-                      timeText: _formatTime(
-                        waterSetting.startHour,
-                        waterSetting.startMinute,
-                      ),
-                      enabled: waterSetting.enabled,
-                      primary: widget.primary,
-                      textSub: widget.textSub,
-                      divider: divider,
-                      onTap: () =>
-                          _pickWaterTime(current: waterSetting, isStart: true),
-                    ),
+              if (waterSetting.enabled) ...[
+                Divider(height: 20, color: divider),
+                Text(
+                  'Intervalo',
+                  style: GemaTextStyles.micro.copyWith(
+                    color: widget.textSub,
+                    letterSpacing: 0,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _TimeWindowButton(
-                      key: const Key('water-window-end'),
-                      label: 'Fim',
-                      timeText: _formatTime(
-                        waterSetting.endHour,
-                        waterSetting.endMinute,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final minutes in allowedWaterReminderIntervals)
+                      ChoiceChip(
+                        key: Key('water-interval-$minutes'),
+                        label: Text(_intervalLabel(minutes)),
+                        selected: waterSetting.intervalMinutes == minutes,
+                        selectedColor: widget.primary.withValues(alpha: 0.2),
+                        onSelected: (_) => ref
+                            .read(reminderSettingsNotifierProvider.notifier)
+                            .setWaterIntervalMinutes(minutes),
                       ),
-                      enabled: waterSetting.enabled,
-                      primary: widget.primary,
-                      textSub: widget.textSub,
-                      divider: divider,
-                      onTap: () =>
-                          _pickWaterTime(current: waterSetting, isStart: false),
-                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Janela ativa',
+                  style: GemaTextStyles.micro.copyWith(
+                    color: widget.textSub,
+                    letterSpacing: 0,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _TimeWindowButton(
+                        key: const Key('water-window-start'),
+                        label: 'Início',
+                        timeText: _formatTime(
+                          waterSetting.startHour,
+                          waterSetting.startMinute,
+                        ),
+                        enabled: waterSetting.enabled,
+                        primary: widget.primary,
+                        textSub: widget.textSub,
+                        divider: divider,
+                        onTap: () => _pickWaterTime(
+                          current: waterSetting,
+                          isStart: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _TimeWindowButton(
+                        key: const Key('water-window-end'),
+                        label: 'Fim',
+                        timeText: _formatTime(
+                          waterSetting.endHour,
+                          waterSetting.endMinute,
+                        ),
+                        enabled: waterSetting.enabled,
+                        primary: widget.primary,
+                        textSub: widget.textSub,
+                        divider: divider,
+                        onTap: () => _pickWaterTime(
+                          current: waterSetting,
+                          isStart: false,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -376,7 +380,7 @@ class _PlanRemindersCard extends StatelessWidget {
               'Importe um plano alimentar acima para ativar e escolher lembretes por refeição.',
               style: GemaTextStyles.body.copyWith(color: textSub, fontSize: 13),
             ),
-          ] else ...[
+          ] else if (config.masterEnabled) ...[
             Divider(height: 20, color: divider),
             Text(
               'Antecedência',
@@ -393,12 +397,12 @@ class _PlanRemindersCard extends StatelessWidget {
                 for (final minutes in allowedPlanReminderLeadMinutes)
                   ChoiceChip(
                     key: Key('plan-lead-$minutes'),
-                    label: Text('$minutes min'),
+                    label: Text(
+                      minutes == 0 ? 'Na hora' : '$minutes min antes',
+                    ),
                     selected: config.leadMinutes == minutes,
                     selectedColor: primary.withValues(alpha: 0.2),
-                    onSelected: config.masterEnabled
-                        ? (_) => onLeadSelected(minutes)
-                        : null,
+                    onSelected: (_) => onLeadSelected(minutes),
                   ),
               ],
             ),
@@ -437,9 +441,7 @@ class _PlanRemindersCard extends StatelessWidget {
                       key: Key('plan-slot-switch-${slot.id}'),
                       value: config.isSlotEnabled(slot.id),
                       activeThumbColor: primary,
-                      onChanged: config.masterEnabled
-                          ? (v) => onSlotChanged(slot.id, v)
-                          : null,
+                      onChanged: (v) => onSlotChanged(slot.id, v),
                     ),
                   ],
                 ),

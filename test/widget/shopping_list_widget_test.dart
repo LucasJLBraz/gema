@@ -301,7 +301,7 @@ void main() {
       expect(find.text('1 de 5 marcados'), findsOneWidget);
 
       // Tap Refazer lista -> confirmation dialog appears because 1 item is checked
-      await tester.tap(find.text('Refazer lista'));
+      await tester.tap(find.byTooltip('Refazer lista'));
       await tester.pumpAndSettle();
 
       expect(find.text('Refazer lista?'), findsOneWidget);
@@ -313,7 +313,7 @@ void main() {
       expect(find.text('Configurar lista de mercado'), findsNothing);
 
       // Confirm opens config sheet reusing previous config and preserving manual item
-      await tester.tap(find.text('Refazer lista'));
+      await tester.tap(find.byTooltip('Refazer lista'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Refazer'));
       await tester.pumpAndSettle();
@@ -385,10 +385,12 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(find.text('Gerar lista'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Gerar lista'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Compartilhar'));
+    await tester.tap(find.byTooltip('Compartilhar'));
     await tester.pumpAndSettle();
 
     expect(sharedPayload, isNotNull);

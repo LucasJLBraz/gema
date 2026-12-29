@@ -73,7 +73,10 @@ class MealListTile extends ConsumerWidget {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                ),
                 child: const Text('Excluir'),
               ),
             ],
@@ -291,7 +294,7 @@ class _TileContent extends StatelessWidget {
   String _sourceLabel() => switch (meal.source) {
     MealSource.aiPhoto => 'Refeição',
     MealSource.barcode => 'Produto escaneado',
-    MealSource.quickAdd => 'Quick Add',
+    MealSource.quickAdd => 'Calorias digitadas',
     MealSource.manual => 'Manual',
     MealSource.plan => 'Plano',
   };

@@ -129,7 +129,7 @@ void main() {
     expect(suggested.userNote, 'pão com ovo');
     expect(estimates, 0);
 
-    await notifier.confirmPlanMeal(
+    await notifier.savePlanMeal(
       id,
       plan: _plan,
       slotId: 'cafe',
@@ -295,12 +295,44 @@ void main() {
     },
   );
 
+  test('correcting a recorded plan meal replaces its components', () async {
+    final id = await notifier.logPlanMeal(
+      plan: _plan,
+      slotId: 'cafe',
+      variantId: 'padrao',
+      selection: const {
+        'carbo': ['pao'],
+        'proteina': ['ovos'],
+      },
+      eatenAt: DateTime(2026, 12, 28, 8),
+    );
+    await notifier.savePlanMeal(
+      id,
+      plan: _plan,
+      slotId: 'cafe',
+      variantId: 'padrao',
+      selection: const {
+        'carbo': ['pao'],
+      },
+      eatenAt: DateTime(2026, 12, 28, 9),
+    );
+
+    final meal = (await db.isar.meals.get(id))!;
+    expect(await db.isar.meals.count(), 1);
+    expect(meal.capturedAt.hour, 9);
+    expect(meal.kcalPoint, lessThan(296));
+    await meal.components.load();
+    expect(meal.components, hasLength(1));
+    // The replaced ones must not linger in the database either.
+    expect(await db.isar.mealComponents.count(), 1);
+  });
+
   test('confirm and reject ignore a meal that is no suggestion', () async {
     final id = await photoMeal();
     startQueue();
     await waitFor(id, MealStatus.done);
 
-    await notifier.confirmPlanMeal(
+    await notifier.savePlanMeal(
       id,
       plan: _plan,
       slotId: 'cafe',

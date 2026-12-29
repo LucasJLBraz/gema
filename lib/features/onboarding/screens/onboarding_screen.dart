@@ -77,18 +77,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _canAdvance() {
     switch (_page) {
       case 0:
-        return _weightCtrl.text.isNotEmpty &&
-            _heightCtrl.text.isNotEmpty &&
-            _ageCtrl.text.isNotEmpty;
+        return _number(_weightCtrl) != null &&
+            _number(_heightCtrl) != null &&
+            int.tryParse(_ageCtrl.text) != null;
       case 1:
         return true;
       case 2:
-        return _deficitCtrl.text.isNotEmpty;
+        return _goalType == GoalType.maintain ||
+            int.tryParse(_deficitCtrl.text) != null;
       case 3:
         return _apiKeyCtrl.text.trim().isNotEmpty;
     }
     return false;
   }
+
+  /// Accepts the decimal comma of Brazilian keyboards.
+  double? _number(TextEditingController ctrl) =>
+      double.tryParse(ctrl.text.replaceAll(',', '.'));
 
   Future<void> _finish() async {
     setState(() {
@@ -96,14 +101,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _error = null;
     });
     try {
-      final weightKg = double.parse(_weightCtrl.text);
-      final heightCm = double.parse(_heightCtrl.text);
+      final weightKg = _number(_weightCtrl)!;
+      final heightCm = _number(_heightCtrl)!;
       final age = int.parse(_ageCtrl.text);
-      final bf = _bfCtrl.text.isNotEmpty ? double.tryParse(_bfCtrl.text) : null;
-      final deficit = int.parse(_deficitCtrl.text);
-      final targetWeight = _targetWeightCtrl.text.isNotEmpty
-          ? double.tryParse(_targetWeightCtrl.text)
-          : null;
+      final bf = _number(_bfCtrl);
+      final deficit = int.tryParse(_deficitCtrl.text) ?? 0;
+      final targetWeight = _number(_targetWeightCtrl);
 
       final bmr = computeBmr(
         weightKg: weightKg,
@@ -350,7 +353,7 @@ class _StepBodyComp extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Opcional. Se informado, usa Katch-McArdle (mais preciso).',
+            'Opcional. Com a gordura corporal, a estimativa do seu gasto fica mais precisa.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 28),
@@ -388,11 +391,11 @@ class _StepGoal extends StatelessWidget {
   final ValueChanged<double> onActivityChanged;
 
   static const _activityLabels = [
-    (1.2, 'Sedentário'),
-    (1.375, 'Levemente ativo'),
-    (1.55, 'Moderadamente ativo'),
-    (1.725, 'Muito ativo'),
-    (1.9, 'Extremamente ativo'),
+    (1.2, 'Sedentário', 'Pouco ou nenhum exercício'),
+    (1.375, 'Levemente ativo', 'Exercício leve, 1 a 3 dias por semana'),
+    (1.55, 'Moderadamente ativo', 'Exercício moderado, 3 a 5 dias por semana'),
+    (1.725, 'Muito ativo', 'Exercício intenso, 6 a 7 dias por semana'),
+    (1.9, 'Extremamente ativo', 'Trabalho físico pesado ou atleta'),
   ];
 
   @override
@@ -408,12 +411,9 @@ class _StepGoal extends StatelessWidget {
           const SizedBox(height: 10),
           SegmentedButton<GoalType>(
             segments: const [
-              ButtonSegment(value: GoalType.cut, label: Text('Corte')),
-              ButtonSegment(
-                value: GoalType.maintain,
-                label: Text('Manutenção'),
-              ),
-              ButtonSegment(value: GoalType.bulk, label: Text('Ganho')),
+              ButtonSegment(value: GoalType.cut, label: Text('Emagrecer')),
+              ButtonSegment(value: GoalType.maintain, label: Text('Manter')),
+              ButtonSegment(value: GoalType.bulk, label: Text('Ganhar')),
             ],
             selected: {goalType},
             onSelectionChanged: (s) => onGoalTypeChanged(s.first),
@@ -425,13 +425,17 @@ class _StepGoal extends StatelessWidget {
             'Peso-alvo (kg, opcional)',
             TextInputType.number,
           ),
-          const SizedBox(height: 14),
-          _field(
-            context,
-            deficitCtrl,
-            'Déficit/superávit desejado (kcal/dia)',
-            TextInputType.number,
-          ),
+          if (goalType != GoalType.maintain) ...[
+            const SizedBox(height: 14),
+            _field(
+              context,
+              deficitCtrl,
+              goalType == GoalType.cut
+                  ? 'Déficit por dia (kcal)'
+                  : 'Superávit por dia (kcal)',
+              TextInputType.number,
+            ),
+          ],
           const SizedBox(height: 20),
           Text(
             'Nível de atividade',
@@ -449,11 +453,12 @@ class _StepGoal extends StatelessWidget {
                   (pair) => RadioListTile<double>(
                     title: Text(pair.$2),
                     subtitle: Text(
-                      '×${pair.$1}',
+                      pair.$3,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     value: pair.$1,
                     dense: true,
+                    contentPadding: EdgeInsets.zero,
                   ),
                 ),
               ],
@@ -495,7 +500,7 @@ class _StepConfig extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'O GEMA usa Gemini para analisar suas refeições. A chave é salva somente no seu celular — nunca enviamos nada para nossos servidores.',
+            'O GEMA usa Gemini para analisar suas refeições. A chave fica só no seu celular.',
             style: Theme.of(
               context,
             ).textTheme.bodyMedium?.copyWith(color: textSub),

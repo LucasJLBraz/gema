@@ -26,7 +26,7 @@ class MainShell extends StatelessWidget {
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
-            label: 'Home',
+            label: 'Início',
           ),
           NavigationDestination(
             icon: Icon(Icons.restaurant_menu_outlined),
@@ -41,7 +41,7 @@ class MainShell extends StatelessWidget {
           NavigationDestination(
             icon: Icon(Icons.bar_chart_outlined),
             selectedIcon: Icon(Icons.bar_chart),
-            label: 'Analytics',
+            label: 'Evolução',
           ),
         ],
       ),

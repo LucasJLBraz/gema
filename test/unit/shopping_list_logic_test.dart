@@ -765,4 +765,14 @@ void main() {
       },
     );
   });
+
+  test('units ending in ção get the right plural', () {
+    String label(double quantity) => formatShoppingItemQuantity(
+      ShoppingItem()
+        ..unit = 'porção'
+        ..quantity = quantity,
+    );
+    expect(label(1), '1 porção');
+    expect(label(28), '28 porções');
+  });
 }

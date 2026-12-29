@@ -10,7 +10,7 @@ const tokens = {
     surfaceEmph:  "#F0EDE8",
 
     // Brand
-    primary:      "#B3700C",   // âmbar profundo — AA contrast ✓
+    primary:      "#905A09",   // âmbar profundo — AA contrast ✓
     primaryCont:  "#FDDEA3",   // mel claro
     onPrimCont:   "#3A1F00",
 
@@ -22,7 +22,7 @@ const tokens = {
     // Text
     text:         "#1A1814",
     textSub:      "#4A3F32",
-    textDisabled: "#9A8E80",
+    textDisabled: "#6D645A",
 
     // Structure
     outline:      "#BEB0A0",
@@ -53,7 +53,7 @@ const tokens = {
     // Text
     text:         "#EDE4D8",
     textSub:      "#A8957E",
-    textDisabled: "#5A5048",
+    textDisabled: "#908984",
 
     // Structure
     outline:      "#38302A",
@@ -69,10 +69,10 @@ const tokens = {
 // Chart/data colors — semanticamente coerentes, distintos do primário
 const chart = {
   light: {
-    kcal:    "#B3700C",   // âmbar — primary
-    protein: "#2E8B7A",   // teal-sage: construção, músculo
-    carbs:   "#5C7EB0",   // azul-ardósia: energia, grão
-    fat:     "#B86840",   // sienna quente: distinto do âmbar, família quente
+    kcal:    "#905A09",   // âmbar — primary
+    protein: "#257164",   // teal-sage: construção, músculo
+    carbs:   "#4B6790",   // azul-ardósia: energia, grão
+    fat:     "#965534",   // sienna quente: distinto do âmbar, família quente
   },
   dark: {
     kcal:    "#F4BA52",

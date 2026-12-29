@@ -65,7 +65,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     PlanSlot slot,
     PlanVariant variant,
   ) => _guard(() async {
-    await _notifier.confirmPlanMeal(
+    await _notifier.savePlanMeal(
       meal.id,
       plan: plan,
       slotId: slot.id,
@@ -91,7 +91,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
         groups: decodePlanSelection(meal.planSelectionJson),
       ),
       alreadyLoggedToday: false,
-      confirming: meal,
+      editing: meal,
     );
     if (saved == true && mounted) _leave();
   }
@@ -181,7 +181,9 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Confirmar refeição'),
+          title: Text(
+            widget.keepOnExit ? 'Revisar refeição' : 'Confirmar refeição',
+          ),
           leading: IconButton(
             icon: Icon(widget.keepOnExit ? Icons.arrow_back : Icons.close),
             tooltip: widget.keepOnExit ? 'Voltar' : 'Descartar refeição',
@@ -201,7 +203,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Photo thumbnail
-                      if (meal.photoPath != null)
+                      if (meal.photoPath != null) ...[
                         ClipRRect(
                           borderRadius: BorderRadius.circular(14),
                           child: Image.file(
@@ -210,25 +212,9 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                             height: 180,
                             fit: BoxFit.cover,
                           ),
-                        )
-                      else
-                        Container(
-                          width: double.infinity,
-                          height: 120,
-                          decoration: BoxDecoration(
-                            color: surfaceVar,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Center(
-                            child: Text(
-                              '📷 Sem foto',
-                              style: GemaTextStyles.body.copyWith(
-                                color: textDis,
-                              ),
-                            ),
-                          ),
                         ),
-                      const SizedBox(height: 16),
+                        const SizedBox(height: 16),
+                      ],
 
                       if (pending)
                         _PendingBody(
@@ -431,7 +417,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                         Row(
                           children: [
                             _MacroChip(
-                              label: 'P',
+                              label: 'Proteína',
                               value: '${meal.proteinPoint}g',
                               color: proteinColor,
                               surfaceVar: surfaceVar,
@@ -440,7 +426,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                             ),
                             const SizedBox(width: 8),
                             _MacroChip(
-                              label: 'C',
+                              label: 'Carboidrato',
                               value: '${meal.carbPoint}g',
                               color: carbColor,
                               surfaceVar: surfaceVar,
@@ -449,7 +435,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                             ),
                             const SizedBox(width: 8),
                             _MacroChip(
-                              label: 'G',
+                              label: 'Gordura',
                               value: '${meal.fatPoint}g',
                               color: fatColor,
                               surfaceVar: surfaceVar,
@@ -469,7 +455,9 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                               backgroundColor: primary,
                               foregroundColor: onPrimary,
                             ),
-                            child: const Text('Salvar refeição'),
+                            child: Text(
+                              widget.keepOnExit ? 'Pronto' : 'Salvar refeição',
+                            ),
                           ),
                         ),
                       ],
@@ -693,6 +681,7 @@ class _KcalStepperState extends State<_KcalStepper> {
       children: [
         _btn(
           Icons.remove,
+          'Menos 10 kcal',
           outline,
           surface,
           text,
@@ -702,7 +691,7 @@ class _KcalStepperState extends State<_KcalStepper> {
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 6,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
             ),
             child: Slider(
               value: _dragging ?? value.clamp(0, 2000).toDouble(),
@@ -720,6 +709,7 @@ class _KcalStepperState extends State<_KcalStepper> {
         ),
         _btn(
           Icons.add,
+          'Mais 10 kcal',
           outline,
           surface,
           text,
@@ -731,25 +721,23 @@ class _KcalStepperState extends State<_KcalStepper> {
 
   Widget _btn(
     IconData icon,
+    String tooltip,
     Color outline,
     Color surface,
     Color text,
     VoidCallback onTap,
-  ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: surface,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: outline, width: 1.5),
-        ),
-        child: Icon(icon, color: text, size: 18),
-      ),
-    );
-  }
+  ) => IconButton.outlined(
+    onPressed: onTap,
+    tooltip: tooltip,
+    icon: Icon(icon, size: 18),
+    style: IconButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      foregroundColor: text,
+      backgroundColor: surface,
+      side: BorderSide(color: outline, width: 1.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+    ),
+  );
 }
 
 class _MacroChip extends StatelessWidget {
