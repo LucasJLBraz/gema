@@ -63,5 +63,5 @@ Para qualquer item acima, o fluxo é o mesmo já seguido para os bugs #5/#6: inv
 - PR #39: plano importado com acentos quebrados (leitura sem UTF-8 no Android) e reparo dos dados já gravados.
 - PR #41 (issue #34): reconhecimento de refeições do plano com Gemini Decision 2. A fila passou a ser a única a chamar a IA. Limiar 0,5 calibrado em 20 descrições; falta calibrar com fotos reais via `tool/benchmark_plan_match.dart`.
 - PR #42: cartão de peso pela manhã e gordura corporal de relógio e balança, com média e viés entre aparelhos.
-- PR de UX (issue #33): fontes do design embarcadas, contraste dos tokens, ação "Comi" no lembrete, rodapé fixo na refeição do plano.
+- PR #43 (issue #33): fontes do design embarcadas, contraste dos tokens, ação "Comi" no lembrete, rodapé fixo na refeição do plano.
 - Pendente: no gráfico de peso, os pontos "Peso cru" são desenhados com os valores suavizados.
