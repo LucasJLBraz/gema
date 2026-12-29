@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../features/meals/models/meal.dart';
+import '../../features/plan/logic/plan_logic.dart';
 import '../../features/weight/models/weight_entry.dart';
 import '../db/database.dart';
 
@@ -32,7 +33,8 @@ String buildMealsCsv(List<Meal> meals) {
   final buffer = StringBuffer(
     'data,hora,fonte,kcal,proteina_g,carb_g,gordura_g,nota\n',
   );
-  for (final m in meals) {
+  // An unconfirmed AI suggestion is not something the user ate yet.
+  for (final m in meals.where((m) => !isPlanSuggestion(m))) {
     buffer.writeln(
       formatCsvRow([
         _formatCsvDate(m.capturedAt),

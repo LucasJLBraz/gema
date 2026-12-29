@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -158,6 +159,54 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  test('noise in the right slot does not veto a strong match elsewhere', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: morning,
+      answers: _nothing()
+        ..['s0v0g0'] = _choice('o0', 0.4)
+        ..['s0v0g1'] = _choice('o0', 0.4)
+        ..['s0v0'] = _covered()
+        ..['s1v1g0'] = _choice('o0')
+        ..['s1v1'] = _covered(),
+    );
+    expect(match?.variant.id, 'lanche');
+  });
+
+  test('a passing variant beats a higher-ranked one below the threshold', () {
+    final match = interpretPlanAnswers(
+      plan: _plan,
+      eatenAt: evening,
+      answers: _nothing()
+        ..['s1v0g0'] = _choice('o0', 0.9)
+        ..['s1v0'] = _covered(0.9)
+        ..['s1v1g0'] = _choice('o0', 0.48)
+        ..['s1v1'] = _covered(0.48),
+    );
+    expect(match?.variant.id, 'prato');
+  });
+
+  test('an all-optional variant is ranked by how much of it was seen', () {
+    final json =
+        jsonDecode(
+              File('test/fixtures/meal_plan_sample.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    for (final group in json['slots'][1]['variants'][0]['groups'] as List) {
+      (group as Map)['min'] = 0;
+    }
+    final match = interpretPlanAnswers(
+      plan: parsePlanJson(jsonEncode(json)).doc!,
+      eatenAt: evening,
+      answers: _nothing()
+        ..['s1v0g0'] = _choice('o0', 0.9)
+        ..['s1v0'] = _covered(0.9)
+        ..['s1v1g0'] = _choice('o0', 0.8)
+        ..['s1v1'] = _covered(0.8),
+    );
+    expect(match?.variant.id, 'lanche');
   });
 
   test('missing or malformed answers never match', () {

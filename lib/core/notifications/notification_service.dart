@@ -344,7 +344,8 @@ class NotificationService {
           .findAll();
       final loggedSlotIdsToday = <String>{
         for (final meal in todayMeals)
-          if (meal.planSlotId != null) meal.planSlotId!,
+          if (meal.planSlotId != null && !isPlanSuggestion(meal))
+            meal.planSlotId!,
       };
 
       final historicalMeals = await db.meals

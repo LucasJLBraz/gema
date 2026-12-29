@@ -20,7 +20,9 @@ class MealListTile extends ConsumerWidget {
   void _open(BuildContext context) {
     final needsReview =
         meal.source == MealSource.aiPhoto && meal.status != MealStatus.done;
-    if (!needsReview) {
+    // Read, not GoRouterState.of: that would subscribe this context.
+    final router = GoRouter.maybeOf(context);
+    if (!needsReview || router == null) {
       showMealDetail(context, meal);
       return;
     }
@@ -30,7 +32,7 @@ class MealListTile extends ConsumerWidget {
         queryParameters: {
           'mealId': '${meal.id}',
           'keep': '1',
-          'returnTo': GoRouterState.of(context).uri.path,
+          'returnTo': router.state.uri.path,
         },
       ).toString(),
     );

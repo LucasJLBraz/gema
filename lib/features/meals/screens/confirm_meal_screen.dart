@@ -43,8 +43,20 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
   void _leave() => context.go(widget.returnTo ?? '/home');
 
   Future<void> _exit() async {
+    if (_saving) return;
     if (!widget.keepOnExit) await _notifier.deleteMeal(widget.mealId);
     if (mounted) _leave();
+  }
+
+  /// Runs one meal action at a time.
+  Future<void> _guard(Future<void> Function() action) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _confirmSuggestion(
@@ -52,23 +64,17 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     PlanDoc plan,
     PlanSlot slot,
     PlanVariant variant,
-  ) async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      await _notifier.confirmPlanMeal(
-        meal.id,
-        plan: plan,
-        slotId: slot.id,
-        variantId: variant.id,
-        selection: decodePlanSelection(meal.planSelectionJson),
-        eatenAt: meal.capturedAt,
-      );
-      if (mounted) _leave();
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
+  ) => _guard(() async {
+    await _notifier.confirmPlanMeal(
+      meal.id,
+      plan: plan,
+      slotId: slot.id,
+      variantId: variant.id,
+      selection: decodePlanSelection(meal.planSelectionJson),
+      eatenAt: meal.capturedAt,
+    );
+    if (mounted) _leave();
+  });
 
   Future<void> _adjustSuggestion(
     Meal meal,
@@ -94,6 +100,10 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
   /// only sensible action left is estimating).
   Widget? _buildSuggestion(Meal meal) {
     final plan = ref.watch(activePlanDocProvider);
+    // Still loading is not the same as "the plan changed".
+    if (plan == null && ref.watch(activePlanRecordProvider).isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
     if (plan == null || plan.ref != meal.planRef) return null;
     final slot = plan.slotById(meal.planSlotId ?? '');
     final variant = slot?.variantById(meal.planVariantId ?? '');
@@ -109,7 +119,9 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
       onAdjust: _saving
           ? null
           : () => _adjustSuggestion(meal, plan, slot, variant),
-      onReject: _saving ? null : () => _notifier.rejectPlanSuggestion(meal.id),
+      onReject: _saving
+          ? null
+          : () => _guard(() => _notifier.rejectPlanSuggestion(meal.id)),
     );
   }
 
@@ -134,7 +146,8 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
         ? GemaColors.chartFatDark
         : GemaColors.chartFatLight;
 
-    final meal = ref.watch(mealByIdProvider(widget.mealId)).valueOrNull;
+    final mealAsync = ref.watch(mealByIdProvider(widget.mealId));
+    final meal = mealAsync.valueOrNull;
     final pending =
         meal != null &&
         (meal.status == MealStatus.queued ||
@@ -177,7 +190,11 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
         ),
         body: SafeArea(
           child: meal == null
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(
+                  child: mealAsync.hasValue
+                      ? _NotFoundBody(onLeave: _leave)
+                      : const CircularProgressIndicator(),
+                )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -222,14 +239,26 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                       else if (failed)
                         _FailedBody(
                           isDark: isDark,
-                          onRetry: () => _notifier.retryMeal(meal.id),
+                          canAnalyze:
+                              meal.photoPath != null ||
+                              meal.userNote.isNotEmpty,
+                          onRetry: _saving
+                              ? null
+                              : () =>
+                                    _guard(() => _notifier.retryMeal(meal.id)),
+                          onLeave: _exit,
                         )
                       else if (suggested)
                         _buildSuggestion(meal) ??
                             _StaleSuggestionBody(
                               textSub: textSub,
-                              onEstimate: () =>
-                                  _notifier.rejectPlanSuggestion(meal.id),
+                              onEstimate: _saving
+                                  ? null
+                                  : () => _guard(
+                                      () => _notifier.rejectPlanSuggestion(
+                                        meal.id,
+                                      ),
+                                    ),
                             )
                       else ...[
                         // Confidence badge
@@ -509,10 +538,34 @@ class _PendingBody extends StatelessWidget {
   }
 }
 
+class _NotFoundBody extends StatelessWidget {
+  const _NotFoundBody({required this.onLeave});
+  final VoidCallback onLeave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('Refeição não encontrada.'),
+        const SizedBox(height: 16),
+        ElevatedButton(onPressed: onLeave, child: const Text('Voltar')),
+      ],
+    );
+  }
+}
+
 class _FailedBody extends StatelessWidget {
-  const _FailedBody({required this.isDark, required this.onRetry});
+  const _FailedBody({
+    required this.isDark,
+    required this.canAnalyze,
+    required this.onRetry,
+    required this.onLeave,
+  });
   final bool isDark;
-  final VoidCallback onRetry;
+  final bool canAnalyze;
+  final VoidCallback? onRetry;
+  final VoidCallback onLeave;
 
   @override
   Widget build(BuildContext context) {
@@ -528,8 +581,11 @@ class _FailedBody extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
-            'Não foi possível estimar esta refeição. Confira a chave do Gemini '
-            'em Configurações e tente de novo.',
+            canAnalyze
+                ? 'Não foi possível estimar esta refeição. Confira a chave do '
+                      'Gemini em Configurações e tente de novo.'
+                : 'Não há o que analisar: esta refeição não tem foto nem '
+                      'descrição.',
             style: GemaTextStyles.body.copyWith(
               color: isDark
                   ? GemaColors.darkOnErrCont
@@ -538,11 +594,14 @@ class _FailedBody extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        ElevatedButton.icon(
-          onPressed: onRetry,
-          icon: const Icon(Icons.refresh, size: 18),
-          label: const Text('Tentar novamente'),
-        ),
+        if (canAnalyze)
+          ElevatedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Tentar novamente'),
+          )
+        else
+          ElevatedButton(onPressed: onLeave, child: const Text('Voltar')),
       ],
     );
   }
@@ -551,7 +610,7 @@ class _FailedBody extends StatelessWidget {
 class _StaleSuggestionBody extends StatelessWidget {
   const _StaleSuggestionBody({required this.textSub, required this.onEstimate});
   final Color textSub;
-  final VoidCallback onEstimate;
+  final VoidCallback? onEstimate;
 
   @override
   Widget build(BuildContext context) {

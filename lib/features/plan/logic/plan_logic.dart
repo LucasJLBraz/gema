@@ -425,7 +425,12 @@ List<ResolvedSlotState> resolveDaySlots({
   for (var i = 0; i < plan.slots.length; i++) {
     final slot = plan.slots[i];
     final slotLoggedToday = todayMeals
-        .where((m) => m.planSlotId == slot.id && m.status != MealStatus.error)
+        .where(
+          (m) =>
+              m.planSlotId == slot.id &&
+              m.status != MealStatus.error &&
+              !isPlanSuggestion(m),
+        )
         .toList();
     final status = computeSlotStatus(
       slots: plan.slots,

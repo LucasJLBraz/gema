@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -211,6 +212,110 @@ void main() {
     }
     expect(await db.isar.meals.get(id), isNull);
     expect(await db.isar.mealComponents.count(), 0);
+  });
+
+  test('an unconfirmed suggestion does not log the plan slot', () async {
+    final id = await photoMeal();
+    startQueue(recognize: () async => _breakfastMatch());
+    final suggested = await waitFor(id, MealStatus.provisional);
+
+    final slots = resolveDaySlots(
+      plan: _plan,
+      now: DateTime(2026, 12, 28, 8, 30),
+      todayMeals: [suggested],
+      historicalMeals: const [],
+    );
+    expect(slots.first.isLogged, isFalse);
+  });
+
+  test('rate limits end in a visible error and check the plan once', () async {
+    final id = await photoMeal();
+    startQueue(estimate: () async => throw const GeminiRateLimitException(0));
+    final failed = await waitFor(id, MealStatus.error);
+    expect((failed.retryCount, estimates, planChecks), (8, 8, 1));
+  });
+
+  test('a rate limit does not use up the timeout budget', () async {
+    final id = await photoMeal();
+    startQueue(
+      estimate: () async => switch (estimates) {
+        1 => throw const GeminiRateLimitException(0),
+        <= 6 => throw TimeoutException('slow'),
+        _ => _estimate,
+      },
+    );
+    await waitFor(id, MealStatus.done);
+    expect(estimates, 7);
+  });
+
+  test('offline during the plan check keeps the meal queued', () async {
+    final id = await photoMeal();
+    startQueue(
+      recognize: () async => planChecks < 3
+          ? throw http.ClientException('offline')
+          : _breakfastMatch(),
+    );
+    await waitFor(id, MealStatus.provisional);
+    expect((planChecks, estimates), (3, 0));
+  });
+
+  test('a meal discarded during the plan check is not estimated', () async {
+    final id = await photoMeal();
+    final queue = startQueue(
+      recognize: () async {
+        await notifier.deleteMeal(id);
+        return null;
+      },
+    );
+    while (planChecks == 0 || queue.isRunning) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(await db.isar.meals.get(id), isNull);
+    expect(estimates, 0);
+  });
+
+  test(
+    'a late estimate does not overwrite a status changed meanwhile',
+    () async {
+      final id = await photoMeal();
+      final queue = startQueue(
+        estimate: () async {
+          await db.isar.writeTxn(() async {
+            final meal = (await db.isar.meals.get(id))!;
+            await db.isar.meals.put(meal..status = MealStatus.error);
+          });
+          return _estimate;
+        },
+      );
+      while (estimates == 0 || queue.isRunning) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final meal = (await db.isar.meals.get(id))!;
+      expect((meal.status, meal.kcalPoint), (MealStatus.error, 0));
+    },
+  );
+
+  test('confirm and reject ignore a meal that is no suggestion', () async {
+    final id = await photoMeal();
+    startQueue();
+    await waitFor(id, MealStatus.done);
+
+    await notifier.confirmPlanMeal(
+      id,
+      plan: _plan,
+      slotId: 'cafe',
+      variantId: 'padrao',
+      selection: const {
+        'carbo': ['pao'],
+      },
+      eatenAt: DateTime(2026, 12, 28, 8),
+    );
+    await notifier.rejectPlanSuggestion(id);
+    await notifier.retryMeal(id);
+
+    final meal = (await db.isar.meals.get(id))!;
+    expect((meal.status, meal.source), (MealStatus.done, MealSource.aiPhoto));
+    expect(meal.kcalPoint, 450);
   });
 
   test('a failed meal stays in the day and can be retried', () async {

@@ -108,17 +108,24 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
-  }) => _putPlanMeal(
-    Meal()..createdAt = DateTime.now(),
-    plan: plan,
-    slotId: slotId,
-    variantId: variantId,
-    selection: selection,
-    eatenAt: eatenAt,
-  );
+  }) async {
+    final meal = Meal()..createdAt = DateTime.now();
+    final components = _fillPlanMeal(
+      meal,
+      plan: plan,
+      slotId: slotId,
+      variantId: variantId,
+      selection: selection,
+      eatenAt: eatenAt,
+    );
+    await isar.writeTxn(() => _storePlanMeal(meal, components));
+    await _afterPlanMeal();
+    return meal.id;
+  }
 
-  /// Turns the existing meal [mealId] (typically an AI suggestion, see
-  /// [isPlanSuggestion]) into a confirmed plan record, keeping its photo.
+  /// Turns the existing meal [mealId] (an AI suggestion, see
+  /// [isPlanSuggestion]) into a confirmed plan record, keeping its photo. Does
+  /// nothing if the meal is no longer a suggestion.
   Future<void> confirmPlanMeal(
     int mealId, {
     required PlanDoc plan,
@@ -127,26 +134,32 @@ class MealQueueNotifier extends _$MealQueueNotifier {
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
   }) async {
-    final meal = await isar.meals.get(mealId);
-    if (meal == null) return;
-    await _putPlanMeal(
-      meal,
-      plan: plan,
-      slotId: slotId,
-      variantId: variantId,
-      selection: selection,
-      eatenAt: eatenAt,
-    );
+    final confirmed = await isar.writeTxn(() async {
+      final meal = await isar.meals.get(mealId);
+      if (meal == null || !isPlanSuggestion(meal)) return false;
+      final components = _fillPlanMeal(
+        meal,
+        plan: plan,
+        slotId: slotId,
+        variantId: variantId,
+        selection: selection,
+        eatenAt: eatenAt,
+      );
+      await _storePlanMeal(meal, components);
+      return true;
+    });
+    if (confirmed) await _afterPlanMeal();
   }
 
-  Future<int> _putPlanMeal(
+  /// Fills [meal] as a plan record and returns its components, not yet stored.
+  List<MealComponent> _fillPlanMeal(
     Meal meal, {
     required PlanDoc plan,
     required String slotId,
     required String variantId,
     required Map<String, List<String>> selection,
     required DateTime eatenAt,
-  }) async {
+  }) {
     final slot = plan.slotById(slotId);
     if (slot == null) {
       throw ArgumentError('Plan slot "$slotId" not found in ${plan.ref}');
@@ -189,70 +202,83 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       ..userEditedKcal = false
       ..updatedAt = DateTime.now();
 
-    final compObjects =
-        buildPlanComponentDrafts(
-              plan: plan,
-              variant: variant,
-              selection: normalizedSelection,
-            )
-            .map(
-              (d) => MealComponent()
-                ..name = d.name
-                ..normalizedTag = d.normalizedTag
-                ..kcalPoint = d.kcalPoint
-                ..grupoAlimentar = d.grupoAlimentar
-                ..metodoPreparo = d.metodoPreparo
-                ..estimatedMassG = d.estimatedMassG,
-            )
-            .toList();
+    return buildPlanComponentDrafts(
+          plan: plan,
+          variant: variant,
+          selection: normalizedSelection,
+        )
+        .map(
+          (d) => MealComponent()
+            ..name = d.name
+            ..normalizedTag = d.normalizedTag
+            ..kcalPoint = d.kcalPoint
+            ..grupoAlimentar = d.grupoAlimentar
+            ..metodoPreparo = d.metodoPreparo
+            ..estimatedMassG = d.estimatedMassG,
+        )
+        .toList();
+  }
 
-    await isar.writeTxn(() async {
-      await isar.meals.put(meal);
-      if (compObjects.isNotEmpty) {
-        await isar.mealComponents.putAll(compObjects);
-        await meal.components.load();
-        meal.components.addAll(compObjects);
-        await meal.components.save();
-      }
-    });
+  /// Must run inside a `writeTxn`.
+  Future<void> _storePlanMeal(Meal meal, List<MealComponent> components) async {
+    await isar.meals.put(meal);
+    if (components.isEmpty) return;
+    await isar.mealComponents.putAll(components);
+    await meal.components.load();
+    meal.components.addAll(components);
+    await meal.components.save();
+  }
+
+  Future<void> _afterPlanMeal() async {
     ref.invalidateSelf();
     await ref.read(notificationServiceProvider).syncAllRemindersSafe();
-    return meal.id;
   }
 
   /// The user said the suggestion is wrong: clears it and queues the meal for
   /// the generative estimate. `planFollowed = false` keeps the plan check from
   /// running again.
   Future<void> rejectPlanSuggestion(int mealId) async {
-    final meal = await isar.meals.get(mealId);
-    if (meal == null || !isPlanSuggestion(meal)) return;
-    setExactTotals(meal, PlanTotals.zero);
-    meal
-      ..aiEmoji = null
-      ..planRef = null
-      ..planSlotId = null
-      ..planVariantId = null
-      ..planSelectionJson = null
-      ..planFollowed = false;
-    await _requeue(meal);
+    final rejected = await _requeueIf(mealId, isPlanSuggestion, (meal) {
+      setExactTotals(meal, PlanTotals.zero);
+      meal
+        ..aiEmoji = null
+        ..planRef = null
+        ..planSlotId = null
+        ..planVariantId = null
+        ..planSelectionJson = null
+        ..planFollowed = false;
+    });
     // The slot is open again.
-    await ref.read(notificationServiceProvider).syncAllRemindersSafe();
+    if (rejected) {
+      await ref.read(notificationServiceProvider).syncAllRemindersSafe();
+    }
   }
 
   /// Sends a failed meal back to the queue.
   Future<void> retryMeal(int mealId) async {
-    final meal = await isar.meals.get(mealId);
-    if (meal == null || meal.status != MealStatus.error) return;
-    await _requeue(meal);
+    await _requeueIf(mealId, (meal) => meal.status == MealStatus.error);
   }
 
-  Future<void> _requeue(Meal meal) async {
-    meal
-      ..status = MealStatus.queued
-      ..retryCount = 0
-      ..updatedAt = DateTime.now();
-    await isar.writeTxn(() => isar.meals.put(meal));
-    ref.invalidateSelf();
+  /// Reads, checks and requeues in one transaction, so a concurrent change
+  /// cannot be overwritten.
+  Future<bool> _requeueIf(
+    int mealId,
+    bool Function(Meal) allowed, [
+    void Function(Meal)? change,
+  ]) async {
+    final requeued = await isar.writeTxn(() async {
+      final meal = await isar.meals.get(mealId);
+      if (meal == null || !allowed(meal)) return false;
+      change?.call(meal);
+      meal
+        ..status = MealStatus.queued
+        ..retryCount = 0
+        ..updatedAt = DateTime.now();
+      await isar.meals.put(meal);
+      return true;
+    });
+    if (requeued) ref.invalidateSelf();
+    return requeued;
   }
 
   Future<void> updateKcalPoint(int mealId, int newKcal) async {

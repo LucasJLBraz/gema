@@ -52,4 +52,25 @@ void main() {
       ),
     );
   });
+
+  test('rate-limit backoff does not overflow on a high retry count', () async {
+    await expectLater(
+      callGemini(
+        systemPrompt: 'p',
+        responseSchema: const {},
+        model: 'm',
+        apiKey: 'k',
+        userNote: 'pão',
+        retryCount: 62,
+        client: MockClient((_) async => http.Response('', 429)),
+      ),
+      throwsA(
+        isA<GeminiRateLimitException>().having(
+          (e) => e.retryAfterSeconds,
+          'retryAfterSeconds',
+          64,
+        ),
+      ),
+    );
+  });
 }

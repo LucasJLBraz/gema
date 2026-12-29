@@ -98,13 +98,19 @@ Map<String, dynamic> buildPlanQuestions(PlanDoc plan) {
 
 double? _probability(Object? raw) => raw is num ? raw.toDouble() : null;
 
+/// How far below the threshold a candidate of the expected slot still counts as
+/// a near miss, and how close to the winner's confidence it must be.
+const _nearMissMargin = 0.15;
+const _nearMissRatio = 0.7;
+
 /// Turns the answers to [buildPlanQuestions] into the best plan match, or
 /// `null` when no variant passes [threshold].
 ///
-/// A variant's confidence is its weakest check. Ranking between variants
-/// also weighs how much of the variant was seen and whether the slot is
-/// the closest one still open at [eatenAt], because lunch and dinner often
-/// share the same foods.
+/// A variant's confidence is its weakest check. Ranking between the passing
+/// variants also weighs how much of the variant was seen and whether the slot
+/// is the closest one still open at [eatenAt], because lunch and dinner often
+/// share the same foods. A winner from another slot is dropped when the
+/// expected slot narrowly missed.
 PlanMatch? interpretPlanAnswers({
   required PlanDoc plan,
   required Map<String, dynamic> answers,
@@ -126,6 +132,7 @@ PlanMatch? interpretPlanAnswers({
 
   PlanMatch? best;
   var bestRank = 0.0;
+  var nearMiss = 0.0;
 
   for (final (s, slot) in plan.slots.indexed) {
     for (final (v, variant) in slot.variants.indexed) {
@@ -136,6 +143,7 @@ PlanMatch? interpretPlanAnswers({
       final selection = <String, List<String>>{};
       var required = 0;
       var requiredSeen = 0;
+      var seenGroups = 0;
 
       for (final (g, group) in variant.groups.indexed) {
         final answer = answers[_groupKey(s, v, g)];
@@ -156,6 +164,7 @@ PlanMatch? interpretPlanAnswers({
         }
         final seen = top != null && topProbability > absent;
         selection[group.id] = seen ? [top.id] : const [];
+        if (seen) seenGroups++;
         confidence = min(confidence, seen ? topProbability : absent);
         if (group.min > 0) {
           required++;
@@ -166,7 +175,14 @@ PlanMatch? interpretPlanAnswers({
       if (selection.values.every((ids) => ids.isEmpty)) continue;
       if (requiredSeen * 2 < required) continue;
 
-      final seenFraction = required == 0 ? 1.0 : requiredSeen / required;
+      if (confidence < threshold) {
+        if (slot.id == expectedSlotId) nearMiss = max(nearMiss, confidence);
+        continue;
+      }
+
+      final seenFraction = required == 0
+          ? seenGroups / variant.groups.length
+          : requiredSeen / required;
       final timeWeight = slot.id == expectedSlotId ? 1.0 : 0.4;
       final rank = confidence * seenFraction * timeWeight;
       if (rank > bestRank) {
@@ -181,7 +197,13 @@ PlanMatch? interpretPlanAnswers({
       }
     }
   }
-  // Threshold the winner only: filtering first would let the same foods in the
-  // wrong slot win whenever the right slot falls just short.
-  return best != null && best.confidence >= threshold ? best : null;
+  // The same foods in the wrong slot must not win just because the right slot
+  // fell slightly short.
+  if (best != null &&
+      best.slot.id != expectedSlotId &&
+      nearMiss >= threshold - _nearMissMargin &&
+      nearMiss >= _nearMissRatio * best.confidence) {
+    return null;
+  }
+  return best;
 }

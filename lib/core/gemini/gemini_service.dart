@@ -235,7 +235,8 @@ int _parseRetryAfter(String? header, int retryCount) {
     final parsed = int.tryParse(header);
     if (parsed != null) return parsed.clamp(1, 120);
   }
-  return min(pow(2, retryCount).toInt() * 2, 64).clamp(1, 120);
+  // Exponent clamped: pow(2, 62) * 2 overflows int.
+  return min(pow(2, retryCount.clamp(0, 6)).toInt() * 2, 64).clamp(1, 120);
 }
 
 GeminiResult _parseResult(Map<String, dynamic> j, String rawJson) {

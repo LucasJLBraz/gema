@@ -48,6 +48,7 @@ class QueueProcessor {
     PlanRecognizer? planRecognizer,
     this.interCallDelay = const Duration(seconds: 5),
     this.offlineRetryDelay = const Duration(seconds: 30),
+    this.planMatchDelay = const Duration(seconds: 1),
   }) : _isarProvider = isarProvider ?? _defaultIsar,
        _apiKeyLoader = apiKeyLoader ?? gemini.loadApiKey,
        _mealEstimator = mealEstimator ?? _defaultMealEstimator,
@@ -68,10 +69,12 @@ class QueueProcessor {
     planRecognizer: planRecognizer,
     interCallDelay: interCallDelay,
     offlineRetryDelay: offlineRetryDelay,
+    planMatchDelay: Duration.zero,
   );
 
   static final instance = QueueProcessor._();
   static const _maxTimeouts = 5;
+  static const _maxRateLimits = 8;
 
   static Isar _defaultIsar() => isar;
 
@@ -127,7 +130,10 @@ class QueueProcessor {
       plan: plan,
       answers: answers,
       eatenAt: eatenAt,
-      loggedSlotIds: {for (final m in sameDay) m.planSlotId!},
+      loggedSlotIds: {
+        for (final m in sameDay)
+          if (!isPlanSuggestion(m)) m.planSlotId!,
+      },
     );
   }
 
@@ -137,8 +143,10 @@ class QueueProcessor {
   final PlanRecognizer _planRecognizer;
   final Duration interCallDelay;
   final Duration offlineRetryDelay;
+  final Duration planMatchDelay;
 
   bool _running = false;
+  bool _wakeup = false;
   bool _paused = false;
   int _epoch = 0;
   Future<void>? _activeRun;
@@ -155,7 +163,11 @@ class QueueProcessor {
         .statusEqualTo(MealStatus.queued)
         .watch(fireImmediately: true)
         .listen((queued) {
-          if (queued.isNotEmpty && !_running && !_paused) {
+          if (queued.isEmpty || _paused) return;
+          if (_running) {
+            // The run may already be past its last query.
+            _wakeup = true;
+          } else {
             _startRun();
           }
         });
@@ -229,10 +241,13 @@ class QueueProcessor {
     final runEpoch = _epoch;
     final db = _isarProvider();
     debugPrint('[QueueProcessor] starting run');
+    // Kept apart from `retryCount`, so rate limits do not eat this budget.
+    final timeouts = <int, int>{};
 
     try {
       await _requeueOrphans(db);
       while (!_paused && _epoch == runEpoch) {
+        _wakeup = false;
         final queued = await db.meals
             .filter()
             .statusEqualTo(MealStatus.queued)
@@ -245,28 +260,40 @@ class QueueProcessor {
         // Meals with neither photo nor note cannot be analysed → mark error
         if (meal.photoPath == null && meal.userNote.isEmpty) {
           if (_paused || _epoch != runEpoch) break;
-          await db.writeTxn(() async {
-            meal.status = MealStatus.error;
-            await db.meals.put(meal);
-          });
+          await _putIfPresent(
+            db,
+            meal..status = MealStatus.error,
+            expected: MealStatus.queued,
+          );
           continue;
         }
 
         // Mark as processing so the UI reflects it immediately
         if (_paused || _epoch != runEpoch) break;
-        await _putIfPresent(db, meal..status = MealStatus.processing);
+        final claimed = await _putIfPresent(
+          db,
+          meal..status = MealStatus.processing,
+          expected: MealStatus.queued,
+        );
+        if (!claimed) continue;
 
         try {
           debugPrint('[QueueProcessor] analysing meal ${meal.id}');
           final apiKey = await _apiKeyLoader();
           if (_paused || _epoch != runEpoch) break;
 
-          final match = await _recognizePlan(db, apiKey, meal);
+          if (!await _isProcessing(db, meal.id)) continue;
+
+          final match = timeouts.containsKey(meal.id)
+              ? null
+              : await _recognizePlan(db, apiKey, meal);
           if (_paused || _epoch != runEpoch) break;
           if (match != null) {
             await _applyPlanMatch(db, meal, match);
+            await _interruptibleDelay(planMatchDelay, runEpoch);
             continue;
           }
+          if (!await _isProcessing(db, meal.id)) continue;
 
           final result = await _mealEstimator(
             apiKey: apiKey,
@@ -292,12 +319,15 @@ class QueueProcessor {
           debugPrint(
             '[QueueProcessor] rate-limited, waiting ${e.retryAfterSeconds}s',
           );
-          // Reset to queued with bumped retry count, then wait
+          // Bump the retry count and wait, up to a visible failure
+          final attempts = meal.retryCount + 1;
           await _putIfPresent(
             db,
             meal
-              ..status = MealStatus.queued
-              ..retryCount = meal.retryCount + 1
+              ..status = attempts < _maxRateLimits
+                  ? MealStatus.queued
+                  : MealStatus.error
+              ..retryCount = attempts
               ..updatedAt = DateTime.now(),
           );
           await _interruptibleDelay(
@@ -314,7 +344,8 @@ class QueueProcessor {
           if (_paused || _epoch != runEpoch) break;
           // Unlike a missing connection, this may be specific to the meal, so
           // it must not hold the queue forever.
-          if (++meal.retryCount > _maxTimeouts) {
+          final count = timeouts[meal.id] = (timeouts[meal.id] ?? 0) + 1;
+          if (count > _maxTimeouts) {
             await _putIfPresent(db, meal..status = MealStatus.error);
           } else {
             await _requeueOffline(db, meal, runEpoch);
@@ -335,14 +366,28 @@ class QueueProcessor {
       _activeRun = null;
       _cancelDelay();
       debugPrint('[QueueProcessor] run complete');
+      if (_wakeup && _sub != null && _epoch == runEpoch) {
+        _wakeup = false;
+        _startRun();
+      }
     }
   }
 
-  /// The user may discard a meal while its request is in flight; a late write
-  /// must not bring it back.
-  Future<void> _putIfPresent(Isar db, Meal meal) => db.writeTxn(() async {
-    if (await db.meals.get(meal.id) != null) await db.meals.put(meal);
+  /// The user may discard or change a meal while its request is in flight; a
+  /// late write must not bring it back. Writes only if the stored meal is still
+  /// in the [expected] status, and says whether it did.
+  Future<bool> _putIfPresent(
+    Isar db,
+    Meal meal, {
+    MealStatus expected = MealStatus.processing,
+  }) => db.writeTxn(() async {
+    if ((await db.meals.get(meal.id))?.status != expected) return false;
+    await db.meals.put(meal);
+    return true;
   });
+
+  Future<bool> _isProcessing(Isar db, int id) async =>
+      (await db.meals.get(id))?.status == MealStatus.processing;
 
   /// Nothing else sets `processing`, so any such meal at the start of a run was
   /// interrupted (app killed, or paused mid-request).
@@ -372,14 +417,23 @@ class QueueProcessor {
     await _interruptibleDelay(offlineRetryDelay, runEpoch);
   }
 
-  /// Optional shortcut: every failure here falls back to the generative path.
-  /// Skipped when the user already said whether this meal follows the plan.
+  /// Optional shortcut: failures fall back to the generative path, except being
+  /// offline, which the caller handles once for both calls. Skipped when the
+  /// user already said whether this meal follows the plan, and on rate-limit
+  /// retries.
   Future<PlanMatch?> _recognizePlan(Isar db, String? apiKey, Meal meal) async {
-    if (apiKey == null || apiKey.isEmpty || meal.planFollowed != null) {
+    if (apiKey == null ||
+        apiKey.isEmpty ||
+        meal.planFollowed != null ||
+        meal.retryCount > 0) {
       return null;
     }
     try {
       return await _planRecognizer(db: db, apiKey: apiKey, meal: meal);
+    } on http.ClientException {
+      rethrow;
+    } on SocketException {
+      rethrow;
     } catch (e) {
       debugPrint('[QueueProcessor] plan check skipped: $e');
       return null;
@@ -418,7 +472,8 @@ class QueueProcessor {
 
     await db.writeTxn(() async {
       if (_paused || _epoch != runEpoch) return;
-      if (await db.meals.get(meal.id) == null) return; // discarded meanwhile
+      // Discarded or changed meanwhile.
+      if (!await _isProcessing(db, meal.id)) return;
 
       meal
         ..kcalMin = result.kcalMin

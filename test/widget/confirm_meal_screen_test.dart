@@ -61,6 +61,8 @@ void main() {
     Meal? meal,
     bool keepOnExit = false,
     PlanDoc? plan,
+    bool deleted = false,
+    bool planLoading = false,
   }) async {
     final fakeNotifier = _FakeMealQueueNotifier();
     final router = GoRouter(
@@ -80,9 +82,13 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          mealByIdProvider(
-            _mealId,
-          ).overrideWith((ref) => Stream.value(meal ?? _buildDoneMeal())),
+          mealByIdProvider(_mealId).overrideWith(
+            (ref) => Stream.value(deleted ? null : meal ?? _buildDoneMeal()),
+          ),
+          if (planLoading)
+            activePlanRecordProvider.overrideWith(
+              (ref) => const Stream.empty(),
+            ),
           mealQueueNotifierProvider.overrideWith(() => fakeNotifier),
           activePlanDocProvider.overrideWithValue(plan),
         ],
@@ -151,11 +157,50 @@ void main() {
     final fake = await pumpConfirmScreen(
       tester,
       meal: _buildDoneMeal()
+        ..userNote = 'pizza'
         ..source = MealSource.aiPhoto
         ..status = MealStatus.error,
     );
     await tester.tap(find.text('Tentar novamente'));
     expect(fake.retriedMealId, _mealId);
+  });
+
+  testWidgets('a deleted meal offers only to leave', (tester) async {
+    await pumpConfirmScreen(tester, deleted: true);
+    expect(find.text('Refeição não encontrada.'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.tap(find.text('Voltar'));
+    await tester.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('a failed meal with nothing to analyze offers no retry', (
+    tester,
+  ) async {
+    await pumpConfirmScreen(
+      tester,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.error,
+    );
+    expect(find.textContaining('Não há o que analisar'), findsOneWidget);
+    expect(find.text('Tentar novamente'), findsNothing);
+  });
+
+  testWidgets('while the plan loads, a suggestion is not called stale', (
+    tester,
+  ) async {
+    await pumpConfirmScreen(
+      tester,
+      planLoading: true,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..status = MealStatus.provisional
+        ..planSelectionJson = '{}',
+    );
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Estimar refeição'), findsNothing);
   });
 
   testWidgets('a plan suggestion shows portions and records in one tap', (
