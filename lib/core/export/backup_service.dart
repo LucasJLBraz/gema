@@ -30,7 +30,7 @@ import '../db/database.dart';
 import '../notifications/notification_service.dart';
 
 /// Aligned with `version` in `pubspec.yaml`.
-const String gemaAppVersion = '1.2.1+3';
+const String gemaAppVersion = '1.3.0+4';
 
 const String gemaBackupFormat = 'gema.backup';
 const int gemaBackupVersion = 1;

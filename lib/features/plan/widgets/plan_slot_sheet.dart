@@ -174,7 +174,7 @@ class _PlanSlotSheetState extends ConsumerState<PlanSlotSheet> {
   void _choose(PlanGroup group, String? optionId) {
     HapticFeedback.selectionClick();
     setState(() {
-      _activeSelection[group.id] = [?optionId];
+      _activeSelection[group.id] = optionId == null ? [] : [optionId];
       _openGroupId = null;
     });
   }
