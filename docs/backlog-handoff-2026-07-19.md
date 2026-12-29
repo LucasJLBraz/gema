@@ -107,3 +107,8 @@ Origem: uso real do app e crítica do discovery de usabilidade da v1.2.0 (issue 
 - **Segunda análise** (`plan_refine_service.dart`): só quando há item fora do plano ou foto com porção duvidosa. O cartão aparece antes, e confirmar não espera. Uma refeição nova passa na frente da pausa da segunda análise.
 - **Faixa de calorias** nas refeições do plano e no total do dia: foto −20%/+30%, porção confirmada ±10%, "Menos"/"Mais" ±15%, pesado sem faixa. São valores iniciais, sem calibração. Registros antigos não mudam.
 - **Pendente:** calibrar limiares e larguras com fotos reais, algumas pesadas. As perguntas de porção e a segunda análise nunca rodaram com a API real. A mudança nas perguntas também pede nova medição com `tool/benchmark_plan_match.dart`.
+
+## Ícone do app (2026-12-29, v1.7.1)
+
+- Anel de calorias aberto em volta da gema, escolhido pelo autor entre três conceitos. Fontes em `docs/brand/`. Ícone adaptativo com camada monocromática (temas do Android 13).
+- Notificações usam `ic_stat_gema`, próprio para a barra de status. Ele só é citado no Dart, por isso está em `res/raw/keep.xml`.
