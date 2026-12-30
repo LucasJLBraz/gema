@@ -19,20 +19,27 @@ Future<Map<String, dynamic>> callDecisions({
   required String apiKey,
   required Map<String, dynamic> questions,
   String? photoPath,
+  List<String> photoPaths = const [],
   String userNote = '',
   http.Client? client,
   Duration timeout = const Duration(seconds: 8),
 }) async {
+  final effectivePhotos = photoPaths.isNotEmpty
+      ? photoPaths.where((p) => p.isNotEmpty).toList()
+      : (photoPath != null && photoPath.isNotEmpty
+            ? <String>[photoPath]
+            : const <String>[]);
+
   final body = jsonEncode({
     'model': decisionModel,
     'input': [
       if (userNote.isNotEmpty)
         {'type': 'text', 'text': 'Descrição da refeição: $userNote\n'},
-      if (photoPath != null)
+      for (final path in effectivePhotos)
         {
           'type': 'image',
           'mime_type': 'image/jpeg',
-          'data': base64Encode(await compressMealPhoto(photoPath)),
+          'data': base64Encode(await compressMealPhoto(path)),
         },
     ],
     'questions': questions,

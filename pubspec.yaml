@@ -1,7 +1,7 @@
 name: gema
 description: Personal offline-first diet tracker with AI meal estimation.
 publish_to: 'none'
-version: 1.8.0+10
+version: 1.9.0+11
 
 environment:
   sdk: ^3.12.1

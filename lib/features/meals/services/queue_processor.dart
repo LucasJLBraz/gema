@@ -24,6 +24,7 @@ typedef MealEstimator =
     Future<gemini.GeminiResult> Function({
       required String? apiKey,
       required String? photoPath,
+      List<String> photoPaths,
       required String userNote,
       required int retryCount,
     });
@@ -40,6 +41,7 @@ typedef PlanRefiner =
       required String apiKey,
       required List<PlanRefineComponent> components,
       required String? photoPath,
+      List<String> photoPaths,
       required String userNote,
       required int retryCount,
     });
@@ -103,12 +105,14 @@ class QueueProcessor {
   static Future<gemini.GeminiResult> _defaultMealEstimator({
     required String? apiKey,
     required String? photoPath,
+    List<String> photoPaths = const [],
     required String userNote,
     required int retryCount,
   }) {
     return gemini.estimateMeal(
       apiKey: apiKey,
       photoPath: photoPath,
+      photoPaths: photoPaths,
       userNote: userNote,
       retryCount: retryCount,
     );
@@ -118,6 +122,7 @@ class QueueProcessor {
     required String apiKey,
     required List<PlanRefineComponent> components,
     required String? photoPath,
+    List<String> photoPaths = const [],
     required String userNote,
     required int retryCount,
   }) {
@@ -125,6 +130,7 @@ class QueueProcessor {
       apiKey: apiKey,
       components: components,
       photoPath: photoPath,
+      photoPaths: photoPaths,
       userNote: userNote,
       retryCount: retryCount,
     );
@@ -145,6 +151,7 @@ class QueueProcessor {
       apiKey: apiKey,
       questions: questions,
       photoPath: meal.photoPath,
+      photoPaths: meal.allPhotoPaths,
       userNote: meal.userNote,
     );
 
@@ -325,7 +332,7 @@ class QueueProcessor {
         final meal = queued.first;
 
         // Meals with neither photo nor note cannot be analysed → mark error
-        if (meal.photoPath == null && meal.userNote.isEmpty) {
+        if (meal.allPhotoPaths.isEmpty && meal.userNote.isEmpty) {
           if (_paused || _epoch != runEpoch) break;
           await _putIfPresent(
             db,
@@ -367,6 +374,7 @@ class QueueProcessor {
           final result = await _mealEstimator(
             apiKey: apiKey,
             photoPath: meal.photoPath,
+            photoPaths: meal.allPhotoPaths,
             userNote: meal.userNote,
             retryCount: meal.retryCount,
           );
@@ -525,7 +533,7 @@ class QueueProcessor {
     // runs for a slot the user chose: they want the portions judged.
     final refine =
         match.offPlan ||
-        (meal.photoPath != null &&
+        (meal.allPhotoPaths.isNotEmpty &&
             (match.portionDoubt || meal.planSlotId != null));
     applyPlanDetail(
       meal,
@@ -587,6 +595,7 @@ class QueueProcessor {
         apiKey: apiKey,
         components: _refineComponents(plan!, variant, meal),
         photoPath: meal.photoPath,
+        photoPaths: meal.allPhotoPaths,
         userNote: PlanDetail.decode(meal.planDetailJson).note ?? '',
         retryCount: rateLimits[meal.id] ?? 0,
       );
@@ -794,6 +803,9 @@ class QueueProcessor {
           ..name = c['name'] as String? ?? ''
           ..normalizedTag = normalizeText(c['normalized_tag'] as String? ?? '')
           ..kcalPoint = (c['kcal_point'] as num?)?.toInt() ?? 0
+          ..proteinPoint = (c['protein_g'] as num?)?.toInt()
+          ..carbPoint = (c['carbohydrates_g'] as num?)?.toInt()
+          ..fatPoint = (c['fat_g'] as num?)?.toInt()
           ..grupoAlimentar = c['grupo_alimentar'] as String? ?? 'outro'
           ..metodoPreparo = c['metodo_preparo'] as String? ?? 'desconhecido'
           ..estimatedMassG = (c['estimated_mass_g'] as num?)?.toInt();

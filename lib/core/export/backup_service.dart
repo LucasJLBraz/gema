@@ -674,18 +674,26 @@ Future<RestoreResult> restoreBackup(
   for (final original in backup.meals) {
     final meal = _cloneMeal(original);
 
-    if (meal.photoPath != null && meal.photoPath!.isNotEmpty) {
-      if (!existsCheck(meal.photoPath!)) {
-        meal.photoPath = null;
-        clearedPhotoCount++;
+    final rawPaths = meal.allPhotoPaths;
+    final survivingPaths = <String>[];
+    var hadMissingPhoto = false;
+    for (final p in rawPaths) {
+      if (p.isEmpty) continue;
+      if (existsCheck(p)) {
+        survivingPaths.add(p);
+      } else {
+        hadMissingPhoto = true;
       }
-    } else if (meal.photoPath != null) {
-      meal.photoPath = null;
     }
+    if (hadMissingPhoto) {
+      clearedPhotoCount++;
+    }
+    meal.photoPaths = survivingPaths;
+    meal.photoPath = survivingPaths.isNotEmpty ? survivingPaths.first : null;
 
     if (meal.status == MealStatus.queued ||
         meal.status == MealStatus.processing) {
-      if (meal.photoPath == null && meal.userNote.isEmpty) {
+      if (meal.allPhotoPaths.isEmpty && meal.userNote.isEmpty) {
         meal.status = MealStatus.error;
         erroredMealsCount++;
       } else if (meal.status == MealStatus.processing) {
@@ -922,6 +930,7 @@ Map<String, dynamic> _mealToMap(Meal m) => {
   'id': m.id,
   'capturedAt': m.capturedAt.toIso8601String(),
   'photoPath': m.photoPath,
+  'photoPaths': m.photoPaths,
   'photoDeletedAt': m.photoDeletedAt?.toIso8601String(),
   'userNote': m.userNote,
   'source': m.source.name,
@@ -958,6 +967,9 @@ Map<String, dynamic> _mealComponentToMap(MealComponent c) => {
   'name': c.name,
   'normalizedTag': c.normalizedTag,
   'kcalPoint': c.kcalPoint,
+  'proteinPoint': c.proteinPoint,
+  'carbPoint': c.carbPoint,
+  'fatPoint': c.fatPoint,
   'grupoAlimentar': c.grupoAlimentar,
   'metodoPreparo': c.metodoPreparo,
   'estimatedMassG': c.estimatedMassG,
@@ -1099,6 +1111,7 @@ Meal? _parseMeal(Map<String, dynamic> m, String path, List<String> errors) {
   final id = _readRequiredId(m, path, errors);
   final capturedAt = _readRequiredDate(m, 'capturedAt', path, errors);
   final photoPath = _readOptionalString(m, 'photoPath', path, errors);
+  final photoPaths = _readOptionalStringList(m, 'photoPaths', path, errors);
   final photoDeletedAt = _readOptionalDate(m, 'photoDeletedAt', path, errors);
   final userNote = _readRequiredString(
     m,
@@ -1158,6 +1171,7 @@ Meal? _parseMeal(Map<String, dynamic> m, String path, List<String> errors) {
     ..id = id!
     ..capturedAt = capturedAt!
     ..photoPath = photoPath
+    ..photoPaths = photoPaths
     ..photoDeletedAt = photoDeletedAt
     ..userNote = userNote!
     ..source = source!
@@ -1205,6 +1219,9 @@ MealComponent? _parseMealComponent(
     allowEmpty: true,
   );
   final kcalPoint = _readRequiredInt(m, 'kcalPoint', path, errors);
+  final proteinPoint = _readOptionalInt(m, 'proteinPoint', path, errors);
+  final carbPoint = _readOptionalInt(m, 'carbPoint', path, errors);
+  final fatPoint = _readOptionalInt(m, 'fatPoint', path, errors);
   final grupoAlimentar = _readRequiredString(
     m,
     'grupoAlimentar',
@@ -1228,6 +1245,9 @@ MealComponent? _parseMealComponent(
     ..name = name!
     ..normalizedTag = normalizedTag!
     ..kcalPoint = kcalPoint!
+    ..proteinPoint = proteinPoint
+    ..carbPoint = carbPoint
+    ..fatPoint = fatPoint
     ..grupoAlimentar = grupoAlimentar!
     ..metodoPreparo = metodoPreparo!
     ..estimatedMassG = estimatedMassG;
@@ -1840,6 +1860,30 @@ String? _readOptionalString(
   return v;
 }
 
+List<String> _readOptionalStringList(
+  Map<String, dynamic> m,
+  String key,
+  String path,
+  List<String> errors,
+) {
+  final v = m[key];
+  if (v == null) return const [];
+  if (v is! List) {
+    errors.add('${_fieldPath(path, key)}: deve ser uma lista de textos.');
+    return const [];
+  }
+  final out = <String>[];
+  for (var i = 0; i < v.length; i++) {
+    final item = v[i];
+    if (item is! String) {
+      errors.add('${_fieldPath(path, key)}[$i]: deve ser um texto.');
+    } else if (item.isNotEmpty) {
+      out.add(item);
+    }
+  }
+  return out;
+}
+
 DateTime? _readRequiredDate(
   Map<String, dynamic> m,
   String key,
@@ -1904,6 +1948,7 @@ Meal _cloneMeal(Meal m) => Meal()
   ..id = m.id
   ..capturedAt = m.capturedAt
   ..photoPath = m.photoPath
+  ..photoPaths = List<String>.of(m.photoPaths)
   ..photoDeletedAt = m.photoDeletedAt
   ..userNote = m.userNote
   ..source = m.source
@@ -1940,6 +1985,9 @@ MealComponent _cloneMealComponent(MealComponent c) => MealComponent()
   ..name = c.name
   ..normalizedTag = c.normalizedTag
   ..kcalPoint = c.kcalPoint
+  ..proteinPoint = c.proteinPoint
+  ..carbPoint = c.carbPoint
+  ..fatPoint = c.fatPoint
   ..grupoAlimentar = c.grupoAlimentar
   ..metodoPreparo = c.metodoPreparo
   ..estimatedMassG = c.estimatedMassG;

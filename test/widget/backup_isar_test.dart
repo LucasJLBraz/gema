@@ -717,6 +717,7 @@ void main() {
             ({
               required String? apiKey,
               required String? photoPath,
+              List<String> photoPaths = const [],
               required String userNote,
               required int retryCount,
             }) async {

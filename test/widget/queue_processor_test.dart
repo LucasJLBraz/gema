@@ -110,6 +110,7 @@ void main() {
             required apiKey,
             required components,
             required photoPath,
+            List<String> photoPaths = const [],
             required userNote,
             required retryCount,
           }) async {
@@ -122,6 +123,7 @@ void main() {
           ({
             required apiKey,
             required photoPath,
+            List<String> photoPaths = const [],
             required userNote,
             required retryCount,
           }) async {

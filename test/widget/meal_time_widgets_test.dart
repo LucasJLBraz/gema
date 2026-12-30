@@ -45,6 +45,7 @@ class _FakeQueue extends MealQueueNotifier {
   Future<int> createMeal({
     required MealSource source,
     String? photoPath,
+    List<String> photoPaths = const [],
     String userNote = '',
     int kcalPoint = 0,
     int proteinPoint = 0,

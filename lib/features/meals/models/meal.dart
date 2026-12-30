@@ -18,8 +18,18 @@ class Meal {
   late DateTime capturedAt;
 
   String? photoPath;
+  List<String> photoPaths = [];
   DateTime? photoDeletedAt;
   String userNote = '';
+
+  /// Returns all photo paths associated with this meal, preserving backward
+  /// compatibility with legacy records that only populated [photoPath].
+  @ignore
+  List<String> get allPhotoPaths {
+    if (photoPaths.isNotEmpty) return photoPaths;
+    if (photoPath != null && photoPath!.isNotEmpty) return [photoPath!];
+    return const [];
+  }
 
   @Enumerated(EnumType.name)
   late MealSource source;
@@ -77,6 +87,9 @@ class MealComponent {
   late String name;
   late String normalizedTag;
   int kcalPoint = 0;
+  int? proteinPoint;
+  int? carbPoint;
+  int? fatPoint;
   late String grupoAlimentar;
   late String metodoPreparo;
   int? estimatedMassG;

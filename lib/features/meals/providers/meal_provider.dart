@@ -57,6 +57,7 @@ class MealQueueNotifier extends _$MealQueueNotifier {
   Future<int> createMeal({
     required MealSource source,
     String? photoPath,
+    List<String> photoPaths = const [],
     String userNote = '',
     int kcalPoint = 0,
     int proteinPoint = 0,
@@ -74,9 +75,15 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       MealSource.aiPhoto => MealStatus.queued,
     };
 
+    final normalizedPhotos = photoPaths.where((p) => p.isNotEmpty).toList();
+    if (normalizedPhotos.isEmpty && photoPath != null && photoPath.isNotEmpty) {
+      normalizedPhotos.add(photoPath);
+    }
+
     final meal = Meal()
       ..capturedAt = capturedAt ?? now
-      ..photoPath = photoPath
+      ..photoPath = normalizedPhotos.isNotEmpty ? normalizedPhotos.first : null
+      ..photoPaths = normalizedPhotos
       ..userNote = userNote
       ..source = source
       ..status = status
@@ -338,13 +345,29 @@ class MealQueueNotifier extends _$MealQueueNotifier {
           ..fatMax = newFat;
       }
       await isar.meals.put(meal);
+      await meal.components.load();
+      if (meal.components.isNotEmpty) {
+        for (final comp in meal.components) {
+          comp.kcalPoint = (comp.kcalPoint * ratio).round();
+          if (comp.proteinPoint != null) {
+            comp.proteinPoint = (comp.proteinPoint! * ratio).round();
+          }
+          if (comp.carbPoint != null) {
+            comp.carbPoint = (comp.carbPoint! * ratio).round();
+          }
+          if (comp.fatPoint != null) {
+            comp.fatPoint = (comp.fatPoint! * ratio).round();
+          }
+        }
+        await isar.mealComponents.putAll(meal.components.toList());
+      }
     });
     ref.invalidateSelf();
   }
 
   Future<void> deleteMeal(int mealId) async {
     final meal = await isar.meals.get(mealId);
-    final photoPath = meal?.photoPath;
+    final photosToDelete = meal?.allPhotoPaths ?? const <String>[];
     await isar.writeTxn(() async {
       if (meal != null) {
         await meal.components.load();
@@ -357,9 +380,9 @@ class MealQueueNotifier extends _$MealQueueNotifier {
       }
       await isar.meals.delete(mealId);
     });
-    if (photoPath != null) {
+    for (final path in photosToDelete) {
       try {
-        final photoFile = File(photoPath);
+        final photoFile = File(path);
         if (await photoFile.exists()) {
           await photoFile.delete();
         }
@@ -409,6 +432,9 @@ class MealQueueNotifier extends _$MealQueueNotifier {
             ..name = c.name
             ..normalizedTag = c.normalizedTag
             ..kcalPoint = c.kcalPoint
+            ..proteinPoint = c.proteinPoint
+            ..carbPoint = c.carbPoint
+            ..fatPoint = c.fatPoint
             ..grupoAlimentar = c.grupoAlimentar
             ..metodoPreparo = c.metodoPreparo
             ..estimatedMassG = c.estimatedMassG,

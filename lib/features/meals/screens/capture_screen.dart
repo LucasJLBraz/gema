@@ -15,6 +15,9 @@ import '../logic/meal_time.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
 
+/// Maximum number of photos that can be attached to a single meal.
+const maxMealPhotos = 5;
+
 class CaptureScreen extends ConsumerStatefulWidget {
   const CaptureScreen({
     super.key,
@@ -46,10 +49,13 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   CameraController? _controller;
   bool _initializing = true;
   bool _capturing = false;
+  bool _saving = false;
+  bool _showingContextSheet = false;
   String? _error;
   final _noteCtrl = TextEditingController();
   bool _flashOn = false;
-  String? _capturedPhotoPath;
+  final List<String> _capturedPhotoPaths = [];
+  DateTime? _galleryPhotoTime;
 
   @override
   void initState() {
@@ -58,7 +64,8 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
       _initCamera();
     } else {
       _initializing = false;
-      _capturedPhotoPath = widget.sharedPath;
+      _capturedPhotoPaths.add(widget.sharedPath!);
+      _showingContextSheet = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _handleShared());
     }
   }
@@ -66,7 +73,13 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   Future<void> _handleShared() async {
     final path = widget.sharedPath!;
     if (!await File(path).exists()) return _failShared();
-    if (mounted) await _handleGalleryPhoto(path);
+    final now = ref.read(clockProvider)();
+    final photoTime = widget.eatenAt == null
+        ? await galleryPhotoMealTime(path, now)
+        : null;
+    if (!mounted) return;
+    _galleryPhotoTime = photoTime;
+    await _proceedToContext();
   }
 
   void _failShared() {
@@ -117,13 +130,19 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   Future<void> _capture() async {
     if (_controller == null ||
         !_controller!.value.isInitialized ||
-        _capturing) {
+        _capturing ||
+        _saving) {
+      return;
+    }
+    if (_capturedPhotoPaths.length >= maxMealPhotos) {
+      _showMaxPhotosMessage();
       return;
     }
     setState(() => _capturing = true);
     try {
       final xFile = await _controller!.takePicture();
-      await _handleCapturedPhoto(xFile.path);
+      if (!mounted) return;
+      setState(() => _capturedPhotoPaths.add(xFile.path));
     } catch (e) {
       debugPrint('Capture failed: $e');
       if (mounted) {
@@ -149,34 +168,67 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   }
 
   Future<void> _pickFromGallery() async {
+    if (_saving) return;
+    final remaining = maxMealPhotos - _capturedPhotoPaths.length;
+    if (remaining <= 0) {
+      _showMaxPhotosMessage();
+      return;
+    }
     final picker = ImagePicker();
-    final xFile = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 90,
-    );
-    if (xFile == null || !mounted) return;
-    await _handleGalleryPhoto(xFile.path);
-  }
-
-  Future<void> _handleGalleryPhoto(String path) async {
+    final picked = <XFile>[];
+    if (remaining == 1) {
+      final xFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 90,
+      );
+      if (xFile != null) picked.add(xFile);
+    } else {
+      final xFiles = await picker.pickMultiImage(
+        imageQuality: 90,
+        limit: remaining,
+      );
+      picked.addAll(xFiles.take(remaining));
+    }
+    if (picked.isEmpty || !mounted) return;
     // A time already chosen (plan slot, past day) wins over the photo's.
-    final now = ref.read(clockProvider)();
-    final photoTime = widget.eatenAt == null
-        ? await galleryPhotoMealTime(path, now)
-        : null;
-    if (!mounted) return;
-    await _handleCapturedPhoto(path, photoTime: photoTime);
+    if (widget.eatenAt == null &&
+        _galleryPhotoTime == null &&
+        _capturedPhotoPaths.isEmpty) {
+      final now = ref.read(clockProvider)();
+      final photoTime = await galleryPhotoMealTime(picked.first.path, now);
+      if (!mounted) return;
+      _galleryPhotoTime = photoTime;
+    }
+    setState(() {
+      _capturedPhotoPaths.addAll(picked.map((f) => f.path));
+    });
   }
 
-  // Shared by both the camera shutter and the gallery pick, so the two
-  // paths always ask for context the same way.
-  Future<void> _handleCapturedPhoto(
-    String sourcePath, {
-    DateTime? photoTime,
-  }) async {
-    // Freeze the last-captured/picked photo in place of the live camera
-    // preview so the user can see what they're describing.
-    setState(() => _capturedPhotoPath = sourcePath);
+  void _removePhotoAt(int index) {
+    if (index < 0 || index >= _capturedPhotoPaths.length) return;
+    setState(() {
+      _capturedPhotoPaths.removeAt(index);
+      if (_capturedPhotoPaths.isEmpty) _galleryPhotoTime = null;
+    });
+  }
+
+  void _showMaxPhotosMessage() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Máximo de $maxMealPhotos fotos por refeição.'),
+        ),
+      );
+  }
+
+  // Shared by camera captures, gallery picks, and shared images so all paths
+  // ask for context the same way.
+  Future<void> _proceedToContext() async {
+    if (_capturedPhotoPaths.isEmpty || _saving) return;
+    setState(() => _showingContextSheet = true);
+    final photoTime = _galleryPhotoTime;
     final note = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -190,47 +242,69 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     );
     if (!mounted) return;
     if (note != null && note.isNotEmpty) _noteCtrl.text = note;
-    await _saveMealFromPath(sourcePath, photoTime: photoTime);
+    await _saveMealFromPaths(
+      List<String>.of(_capturedPhotoPaths),
+      photoTime: photoTime,
+    );
   }
 
-  Future<void> _saveMealFromPath(
-    String sourcePath, {
+  Future<void> _saveMealFromPaths(
+    List<String> sourcePaths, {
     DateTime? photoTime,
   }) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final destPath =
-        '${dir.path}/meal_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    if (sourcePaths.isEmpty) return;
+    setState(() => _saving = true);
     try {
-      await File(sourcePath).copy(destPath);
-      if (sourcePath == widget.sharedPath) await File(sourcePath).delete();
-    } on FileSystemException {
-      if (sourcePath != widget.sharedPath) rethrow;
-      return _failShared();
-    }
+      final dir = await getApplicationDocumentsDirectory();
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final destPaths = <String>[];
+      for (var i = 0; i < sourcePaths.length; i++) {
+        final src = sourcePaths[i];
+        final destPath = sourcePaths.length == 1
+            ? '${dir.path}/meal_$ts.jpg'
+            : '${dir.path}/meal_${ts}_$i.jpg';
+        try {
+          await File(src).copy(destPath);
+          if (src == widget.sharedPath) await File(src).delete();
+        } on FileSystemException {
+          if (src != widget.sharedPath) rethrow;
+          return _failShared();
+        }
+        destPaths.add(destPath);
+      }
 
-    final mealId = await ref
-        .read(mealQueueNotifierProvider.notifier)
-        .createMeal(
-          source: MealSource.aiPhoto,
-          photoPath: destPath,
-          userNote: _noteCtrl.text,
-          capturedAt: widget.eatenAt ?? photoTime,
-          planRef: widget.planRef,
-          planSlotId: widget.planSlotId,
-          planFollowed: widget.planSlotId == null || widget.judgePlan
-              ? null
-              : false,
+      final mealId = await ref
+          .read(mealQueueNotifierProvider.notifier)
+          .createMeal(
+            source: MealSource.aiPhoto,
+            photoPath: destPaths.first,
+            photoPaths: destPaths,
+            userNote: _noteCtrl.text,
+            capturedAt: widget.eatenAt ?? photoTime,
+            planRef: widget.planRef,
+            planSlotId: widget.planSlotId,
+            planFollowed: widget.planSlotId == null || widget.judgePlan
+                ? null
+                : false,
+          );
+
+      if (mounted) {
+        final uri = Uri(
+          path: '/confirm',
+          queryParameters: {
+            'mealId': '$mealId',
+            if (widget.returnTo != null) 'returnTo': widget.returnTo!,
+          },
         );
-
-    if (mounted) {
-      final uri = Uri(
-        path: '/confirm',
-        queryParameters: {
-          'mealId': '$mealId',
-          if (widget.returnTo != null) 'returnTo': widget.returnTo!,
-        },
-      );
-      context.pushReplacement(uri.toString());
+        context.pushReplacement(uri.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _showingContextSheet = false;
+        });
+      }
     }
   }
 
@@ -247,7 +321,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
               const Center(
                 child: CircularProgressIndicator(color: Colors.white),
               )
-            else if (_error != null)
+            else if (_error != null && _capturedPhotoPaths.isEmpty)
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -281,13 +355,17 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
               )
             else ...[
               // Camera preview — invert sensor ratio for portrait orientation.
-              // Once a photo has been captured/picked, show it frozen in
-              // place of the live feed so the user can see what they're
-              // describing in the context sheet.
+              // While the context sheet is open (or without a live camera),
+              // show the last captured/picked photo frozen so the user can see
+              // what they're describing.
               Center(
-                child: _capturedPhotoPath != null
+                child:
+                    (_showingContextSheet ||
+                            _controller == null ||
+                            !_controller!.value.isInitialized) &&
+                        _capturedPhotoPaths.isNotEmpty
                     ? Image.file(
-                        File(_capturedPhotoPath!),
+                        File(_capturedPhotoPaths.last),
                         fit: BoxFit.contain,
                         // The shared cache copy is deleted once saved.
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -298,7 +376,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                       ),
               ),
 
-              // Top bar: back + flash toggle
+              // Top bar: back + photo count badge + flash toggle
               Positioned(
                 top: 16,
                 left: 16,
@@ -311,18 +389,134 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                       tooltip: 'Voltar',
                       onPressed: () => context.pop(),
                     ),
-                    if (widget.sharedPath == null)
+                    if (widget.sharedPath == null &&
+                        _capturedPhotoPaths.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Text(
+                          '${_capturedPhotoPaths.length}/$maxMealPhotos '
+                          '${_capturedPhotoPaths.length == 1 ? 'foto' : 'fotos'}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    if (widget.sharedPath == null &&
+                        _controller != null &&
+                        _controller!.value.isInitialized)
                       _CircleBtn(
                         icon: _flashOn ? Icons.flash_on : Icons.flash_off,
                         size: 48,
                         onTap: _toggleFlash,
                         tooltip: _flashOn ? 'Desligar flash' : 'Ligar flash',
-                      ),
+                      )
+                    else
+                      const SizedBox(width: 48),
                   ],
                 ),
               ),
 
-              // Bottom controls: gallery + capture button
+              // Thumbnail staging strip + hint above bottom controls
+              if (widget.sharedPath == null &&
+                  _capturedPhotoPaths.isNotEmpty &&
+                  !_showingContextSheet)
+                Positioned(
+                  bottom: 124,
+                  left: 16,
+                  right: 16,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          _capturedPhotoPaths.length < maxMealPhotos
+                              ? 'Tire outro ângulo (ex.: lateral) ou toque em ✓ para continuar'
+                              : 'Limite de $maxMealPhotos fotos atingido — toque em ✓ para continuar',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 64,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _capturedPhotoPaths.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (_, index) {
+                            final path = _capturedPhotoPaths[index];
+                            return Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    width: 60,
+                                    height: 60,
+                                    decoration: BoxDecoration(
+                                      border: Border.all(
+                                        color: Colors.white70,
+                                        width: 1.5,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Image.file(
+                                      File(path),
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: -4,
+                                  right: -4,
+                                  child: GestureDetector(
+                                    onTap: () => _removePhotoAt(index),
+                                    child: Container(
+                                      width: 22,
+                                      height: 22,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black87,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.close,
+                                        color: Colors.white,
+                                        size: 14,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Bottom controls: gallery + capture button + confirm/proceed
               if (widget.sharedPath == null)
                 Positioned(
                   bottom: 32,
@@ -332,46 +526,94 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // Gallery button
-                      _CircleBtn(
-                        icon: Icons.photo_library_outlined,
-                        size: 52,
-                        onTap: _pickFromGallery,
-                        tooltip: 'Galeria',
-                      ),
-
-                      // Shutter
-                      Semantics(
-                        button: true,
-                        label: 'Tirar foto',
-                        child: GestureDetector(
-                          onTap: _capture,
-                          child: Container(
-                            width: 72,
-                            height: 72,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white,
-                              border: Border.all(color: primary, width: 4),
-                            ),
-                            child: _capturing
-                                ? const Padding(
-                                    padding: EdgeInsets.all(20),
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 3,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.camera_alt,
-                                    size: 32,
-                                    color: Colors.black,
-                                  ),
-                          ),
+                      // Gallery button (multi-select)
+                      Opacity(
+                        opacity: _capturedPhotoPaths.length >= maxMealPhotos
+                            ? 0.4
+                            : 1,
+                        child: _CircleBtn(
+                          icon: Icons.photo_library_outlined,
+                          size: 52,
+                          onTap: _pickFromGallery,
+                          tooltip: 'Galeria',
                         ),
                       ),
 
-                      // Placeholder to balance layout
-                      const SizedBox(width: 52),
+                      // Shutter
+                      if (_controller != null &&
+                          _controller!.value.isInitialized)
+                        Opacity(
+                          opacity: _capturedPhotoPaths.length >= maxMealPhotos
+                              ? 0.4
+                              : 1,
+                          child: Semantics(
+                            button: true,
+                            label: 'Tirar foto',
+                            child: GestureDetector(
+                              onTap: _capture,
+                              child: Container(
+                                width: 72,
+                                height: 72,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white,
+                                  border: Border.all(color: primary, width: 4),
+                                ),
+                                child: _capturing
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(20),
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 3,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.camera_alt,
+                                        size: 32,
+                                        color: Colors.black,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 72, height: 72),
+
+                      // Proceed button (appears once at least 1 photo is staged)
+                      if (_capturedPhotoPaths.isNotEmpty)
+                        Semantics(
+                          button: true,
+                          label: 'Avançar com fotos',
+                          child: GestureDetector(
+                            onTap: _saving ? null : _proceedToContext,
+                            child: Tooltip(
+                              message:
+                                  'Avançar com ${_capturedPhotoPaths.length} foto(s)',
+                              child: Container(
+                                width: 56,
+                                height: 56,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: primary,
+                                ),
+                                child: _saving
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(16),
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: GemaColors.darkOnPrimary,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.check,
+                                        color: GemaColors.darkOnPrimary,
+                                        size: 28,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 56),
                     ],
                   ),
                 ),

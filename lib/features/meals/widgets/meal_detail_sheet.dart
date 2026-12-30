@@ -12,6 +12,7 @@ import '../../plan/widgets/plan_slot_sheet.dart';
 import '../../plan/widgets/portion_input.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
+import 'meal_photo_gallery.dart';
 import 'meal_time_row.dart';
 import 'plan_slot_chooser.dart';
 
@@ -42,7 +43,8 @@ class MealDetailSheet extends ConsumerWidget {
         : GemaColors.lightSurfaceVar;
     final primary = isDark ? GemaColors.darkPrimary : GemaColors.lightPrimary;
 
-    // Parse AI summary and components from stored JSON, falling back to links
+    // Parse AI summary and components from stored JSON, preferring persisted
+    // links when user scaled kcal or when AI raw JSON is absent.
     String? aiSummary;
     List<Map<String, dynamic>> components = [];
     if (meal.aiRawJson != null && meal.aiRawJson!.isNotEmpty) {
@@ -56,17 +58,21 @@ class MealDetailSheet extends ConsumerWidget {
         );
       } catch (_) {}
     }
-    if (components.isEmpty) {
-      if (meal.components.isAttached && meal.components.isEmpty) {
+    if (meal.components.isAttached) {
+      if (meal.components.isEmpty) {
         meal.components.loadSync();
       }
-      if (meal.components.isNotEmpty) {
+      if (meal.components.isNotEmpty &&
+          (components.isEmpty || meal.userEditedKcal)) {
         components = meal.components
             .map(
               (c) => <String, dynamic>{
                 'name': c.name,
                 'estimated_mass_g': c.estimatedMassG,
                 'kcal_point': c.kcalPoint,
+                'protein_g': c.proteinPoint,
+                'carbohydrates_g': c.carbPoint,
+                'fat_g': c.fatPoint,
                 'grupo_alimentar': c.grupoAlimentar,
                 'metodo_preparo': c.metodoPreparo,
               },
@@ -75,11 +81,15 @@ class MealDetailSheet extends ConsumerWidget {
       }
     }
 
+    final existingPhotos = meal.allPhotoPaths
+        .where((p) => p.isNotEmpty && File(p).existsSync())
+        .toList();
+
     final edit = _editAction(context, ref);
     final otherSlot = _otherSlotAction(context, ref);
 
     return DraggableScrollableSheet(
-      initialChildSize: components.isEmpty && meal.photoPath == null
+      initialChildSize: components.isEmpty && existingPhotos.isEmpty
           ? 0.5
           : 0.75,
       minChildSize: 0.4,
@@ -105,27 +115,14 @@ class MealDetailSheet extends ConsumerWidget {
               controller: scrollCtrl,
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
               children: [
-                // Photo
-                if (meal.photoPath != null &&
-                    File(meal.photoPath!).existsSync())
-                  GestureDetector(
-                    onTap: () => _showFullPhoto(context, meal.photoPath!),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: Image.file(
-                        File(meal.photoPath!),
-                        width: double.infinity,
-                        fit: BoxFit.contain,
-                        frameBuilder: (_, child, frame, _) => frame == null
-                            ? const SizedBox(
-                                height: 120,
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                              )
-                            : child,
-                      ),
-                    ),
+                // Photos (single or swipeable multi-photo gallery)
+                if (existingPhotos.isNotEmpty)
+                  MealPhotoGallery(
+                    photoPaths: existingPhotos,
+                    isDark: isDark,
+                    fit: existingPhotos.length > 1
+                        ? BoxFit.cover
+                        : BoxFit.contain,
                   ),
 
                 const SizedBox(height: 16),
@@ -351,38 +348,22 @@ class MealDetailSheet extends ConsumerWidget {
     },
   ).toString();
 
-  void _showFullPhoto(BuildContext context, String path) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            foregroundColor: Colors.white,
-          ),
-          body: Center(child: InteractiveViewer(child: Image.file(File(path)))),
-        ),
-      ),
-    );
-  }
-
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Excluir refeição?'),
         content: const Text('Esta ação não pode ser desfeita.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
             ),
             child: const Text('Excluir'),
           ),
@@ -582,10 +563,24 @@ class _ComponentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = c['name'] as String? ?? '—';
-    final massG = c['estimated_mass_g'] as int?;
-    final kcal = c['kcal_point'] as int? ?? 0;
+    final massG = (c['estimated_mass_g'] as num?)?.toInt();
+    final kcal = (c['kcal_point'] as num?)?.toInt() ?? 0;
+    final protein = (c['protein_g'] as num?)?.toInt();
+    final carbs = (c['carbohydrates_g'] as num?)?.toInt();
+    final fat = (c['fat_g'] as num?)?.toInt();
+    final hasMacros = protein != null || carbs != null || fat != null;
     final grupo = c['grupo_alimentar'] as String? ?? '';
     final preparo = c['metodo_preparo'] as String? ?? '';
+
+    final proteinColor = isDark
+        ? GemaColors.chartProteinDark
+        : GemaColors.chartProteinLight;
+    final carbColor = isDark
+        ? GemaColors.chartCarbsDark
+        : GemaColors.chartCarbsLight;
+    final fatColor = isDark
+        ? GemaColors.chartFatDark
+        : GemaColors.chartFatLight;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -595,14 +590,39 @@ class _ComponentTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(_groupEmoji(grupo), style: const TextStyle(fontSize: 22)),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              _groupEmoji(grupo),
+              style: const TextStyle(fontSize: 22),
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: GemaTextStyles.label.copyWith(color: text)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: GemaTextStyles.label.copyWith(color: text),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '~$kcal kcal',
+                      style: GemaTextStyles.dataMono.copyWith(
+                        color: primary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 2),
                 Text(
                   [
@@ -616,14 +636,40 @@ class _ComponentTile extends StatelessWidget {
                     letterSpacing: 0,
                   ),
                 ),
+                if (hasMacros) ...[
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 2,
+                    children: [
+                      if (protein != null)
+                        Text(
+                          '${protein}g P',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: proteinColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      if (carbs != null)
+                        Text(
+                          '${carbs}g C',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: carbColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      if (fat != null)
+                        Text(
+                          '${fat}g G',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: fatColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
-            ),
-          ),
-          Text(
-            '~$kcal kcal',
-            style: GemaTextStyles.dataMono.copyWith(
-              color: primary,
-              fontSize: 12,
             ),
           ),
         ],

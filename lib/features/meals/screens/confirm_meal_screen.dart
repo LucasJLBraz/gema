@@ -12,6 +12,7 @@ import '../../plan/providers/plan_provider.dart';
 import '../../plan/widgets/plan_slot_sheet.dart';
 import '../models/meal.dart';
 import '../providers/meal_provider.dart';
+import '../widgets/meal_photo_gallery.dart';
 import '../widgets/meal_time_row.dart';
 import '../widgets/plan_slot_chooser.dart';
 import '../widgets/plan_suggestion_card.dart';
@@ -138,7 +139,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
       kcalMin: meal.kcalMin,
       kcalMax: meal.kcalMax,
       detail: PlanDetail.decode(meal.planDetailJson),
-      hasPhoto: meal.photoPath != null,
+      hasPhoto: meal.allPhotoPaths.isNotEmpty,
       refining: meal.planRefining == true,
       onPortion: _saving
           ? null
@@ -204,7 +205,8 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
     final suggestion = suggested ? _buildSuggestion(meal) : null;
     final plan = ref.watch(activePlanDocProvider);
 
-    // Parse AI result from raw JSON (available after analysis completes)
+    // Parse AI result from raw JSON (available after analysis completes),
+    // preferring persisted components when user scaled kcal via the slider.
     Map<String, dynamic>? aiJson;
     String aiSummary = '';
     String? clarifyingQuestion;
@@ -221,6 +223,34 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
         );
       } catch (_) {}
     }
+    if (meal != null && meal.components.isAttached) {
+      if (meal.components.isEmpty) {
+        meal.components.loadSync();
+      }
+      if (meal.components.isNotEmpty &&
+          (aiComponents.isEmpty || meal.userEditedKcal)) {
+        aiComponents = meal.components
+            .map(
+              (c) => <String, dynamic>{
+                'name': c.name,
+                'estimated_mass_g': c.estimatedMassG,
+                'kcal_point': c.kcalPoint,
+                'protein_g': c.proteinPoint,
+                'carbohydrates_g': c.carbPoint,
+                'fat_g': c.fatPoint,
+                'grupo_alimentar': c.grupoAlimentar,
+                'metodo_preparo': c.metodoPreparo,
+              },
+            )
+            .toList();
+      }
+    }
+
+    final existingPhotos = meal == null
+        ? const <String>[]
+        : meal.allPhotoPaths
+              .where((p) => p.isNotEmpty && File(p).existsSync())
+              .toList();
 
     return PopScope(
       canPop: false,
@@ -278,16 +308,13 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Photo thumbnail
-                      if (meal.photoPath != null) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: Image.file(
-                            File(meal.photoPath!),
-                            width: double.infinity,
-                            height: 180,
-                            fit: BoxFit.cover,
-                          ),
+                      // Photo gallery / thumbnail
+                      if (existingPhotos.isNotEmpty) ...[
+                        MealPhotoGallery(
+                          photoPaths: existingPhotos,
+                          isDark: isDark,
+                          height: 180,
+                          fit: BoxFit.cover,
                         ),
                         const SizedBox(height: 16),
                       ],
@@ -305,7 +332,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                         _FailedBody(
                           isDark: isDark,
                           canAnalyze:
-                              meal.photoPath != null ||
+                              meal.allPhotoPaths.isNotEmpty ||
                               meal.userNote.isNotEmpty,
                           onRetry: _saving
                               ? null
@@ -383,6 +410,7 @@ class _ConfirmMealScreenState extends ConsumerState<ConfirmMealScreen> {
                           ...aiComponents.map(
                             (c) => _ComponentRow(
                               component: c,
+                              isDark: isDark,
                               surfaceVar: surfaceVar,
                               text: text,
                               textSub: textSub,
@@ -865,6 +893,7 @@ class _MacroChip extends StatelessWidget {
 class _ComponentRow extends StatelessWidget {
   const _ComponentRow({
     required this.component,
+    required this.isDark,
     required this.surfaceVar,
     required this.text,
     required this.textSub,
@@ -872,6 +901,7 @@ class _ComponentRow extends StatelessWidget {
   });
 
   final Map<String, dynamic> component;
+  final bool isDark;
   final Color surfaceVar;
   final Color text;
   final Color textSub;
@@ -881,8 +911,22 @@ class _ComponentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = component['name'] as String? ?? '—';
     final grupo = component['grupo_alimentar'] as String? ?? '';
-    final massG = component['estimated_mass_g'] as int?;
-    final kcal = component['kcal_point'] as int? ?? 0;
+    final massG = (component['estimated_mass_g'] as num?)?.toInt();
+    final kcal = (component['kcal_point'] as num?)?.toInt() ?? 0;
+    final protein = (component['protein_g'] as num?)?.toInt();
+    final carbs = (component['carbohydrates_g'] as num?)?.toInt();
+    final fat = (component['fat_g'] as num?)?.toInt();
+    final hasMacros = protein != null || carbs != null || fat != null;
+
+    final proteinColor = isDark
+        ? GemaColors.chartProteinDark
+        : GemaColors.chartProteinLight;
+    final carbColor = isDark
+        ? GemaColors.chartCarbsDark
+        : GemaColors.chartCarbsLight;
+    final fatColor = isDark
+        ? GemaColors.chartFatDark
+        : GemaColors.chartFatLight;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -892,14 +936,39 @@ class _ComponentRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(_groupEmoji(grupo), style: const TextStyle(fontSize: 20)),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              _groupEmoji(grupo),
+              style: const TextStyle(fontSize: 20),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: GemaTextStyles.label.copyWith(color: text)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: GemaTextStyles.label.copyWith(color: text),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '~$kcal kcal',
+                      style: GemaTextStyles.dataMono.copyWith(
+                        color: primary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
                 if (massG != null)
                   Text(
                     '~${massG}g',
@@ -908,14 +977,40 @@ class _ComponentRow extends StatelessWidget {
                       letterSpacing: 0,
                     ),
                   ),
+                if (hasMacros) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      if (protein != null)
+                        Text(
+                          '${protein}g P',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: proteinColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      if (carbs != null)
+                        Text(
+                          '${carbs}g C',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: carbColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      if (fat != null)
+                        Text(
+                          '${fat}g G',
+                          style: GemaTextStyles.micro.copyWith(
+                            color: fatColor,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
-            ),
-          ),
-          Text(
-            '~$kcal kcal',
-            style: GemaTextStyles.dataMono.copyWith(
-              color: primary,
-              fontSize: 12,
             ),
           ),
         ],
