@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -426,5 +427,52 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('renders per-component macros for AI meals', (tester) async {
+    await pumpConfirmScreen(
+      tester,
+      meal: _buildDoneMeal()
+        ..source = MealSource.aiPhoto
+        ..kcalPoint = 550
+        ..kcalMin = 490
+        ..kcalMax = 610
+        ..proteinPoint = 42
+        ..carbPoint = 55
+        ..fatPoint = 16
+        ..aiConfidence = 'high'
+        ..aiRawJson = jsonEncode({
+          'meal_summary': 'Carne com arroz e feijão',
+          'components': [
+            {
+              'name': 'Carne grelhada',
+              'estimated_mass_g': 140,
+              'kcal_point': 280,
+              'protein_g': 34,
+              'carbohydrates_g': 0,
+              'fat_g': 14,
+              'grupo_alimentar': 'proteina_animal',
+            },
+            {
+              'name': 'Arroz e feijão',
+              'estimated_mass_g': 220,
+              'kcal_point': 270,
+              'protein_g': 8,
+              'carbohydrates_g': 55,
+              'fat_g': 2,
+              'grupo_alimentar': 'graos_cereais',
+            },
+          ],
+        }),
+    );
+
+    expect(find.text('Carne grelhada'), findsOneWidget);
+    expect(find.text('34g P'), findsOneWidget);
+    expect(find.text('0g C'), findsOneWidget);
+    expect(find.text('14g G'), findsOneWidget);
+    expect(find.text('Arroz e feijão'), findsOneWidget);
+    expect(find.text('8g P'), findsOneWidget);
+    expect(find.text('55g C'), findsOneWidget);
+    expect(find.text('2g G'), findsOneWidget);
   });
 }

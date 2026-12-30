@@ -306,4 +306,89 @@ void main() {
 
     expect(listed.map((m) => m.id), [breakfast, lunchA, lunchB, dinner]);
   });
+
+  test(
+    'createMeal stores multiple photoPaths and deleteMeal deletes every photo file',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(mealQueueNotifierProvider.notifier);
+
+      final photo1 = File('${tempDir.path}/meal_1.jpg')
+        ..writeAsStringSync('img-1');
+      final photo2 = File('${tempDir.path}/meal_2.jpg')
+        ..writeAsStringSync('img-2');
+
+      final mealId = await notifier.createMeal(
+        source: MealSource.aiPhoto,
+        photoPaths: [photo1.path, photo2.path],
+      );
+
+      final stored = (await db.isar.meals.get(mealId))!;
+      expect(stored.photoPath, photo1.path);
+      expect(stored.photoPaths, [photo1.path, photo2.path]);
+      expect(stored.allPhotoPaths, [photo1.path, photo2.path]);
+
+      await notifier.deleteMeal(mealId);
+
+      expect(await db.isar.meals.get(mealId), isNull);
+      expect(await photo1.exists(), isFalse);
+      expect(await photo2.exists(), isFalse);
+    },
+  );
+
+  test(
+    'updateKcalPoint scales per-component kcal and macros proportionally',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(mealQueueNotifierProvider.notifier);
+
+      final mealId = await notifier.createMeal(
+        source: MealSource.aiPhoto,
+        userNote: 'prato feito',
+        kcalPoint: 500,
+        proteinPoint: 40,
+        carbPoint: 50,
+        fatPoint: 15,
+      );
+
+      final meal = (await db.isar.meals.get(mealId))!;
+      await db.isar.writeTxn(() async {
+        final carne = MealComponent()
+          ..name = 'Carne'
+          ..normalizedTag = 'carne'
+          ..kcalPoint = 300
+          ..proteinPoint = 36
+          ..carbPoint = 0
+          ..fatPoint = 14
+          ..grupoAlimentar = 'proteina_animal'
+          ..metodoPreparo = 'grelhado'
+          ..estimatedMassG = 150;
+        final arroz = MealComponent()
+          ..name = 'Arroz'
+          ..normalizedTag = 'arroz'
+          ..kcalPoint = 200
+          ..proteinPoint = 4
+          ..carbPoint = 50
+          ..fatPoint = 1
+          ..grupoAlimentar = 'graos_cereais'
+          ..metodoPreparo = 'cozido'
+          ..estimatedMassG = 150;
+        await db.isar.mealComponents.putAll([carne, arroz]);
+        await meal.components.load();
+        meal.components.addAll([carne, arroz]);
+        await meal.components.save();
+      });
+
+      await notifier.updateKcalPoint(mealId, 1000);
+
+      final updated = (await db.isar.meals.get(mealId))!;
+      await updated.components.load();
+      final byName = {for (final c in updated.components) c.name: c};
+      expect(byName['Carne']!.kcalPoint, 600);
+      expect(byName['Carne']!.proteinPoint, 72);
+      expect(byName['Arroz']!.carbPoint, 100);
+    },
+  );
 }

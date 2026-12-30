@@ -83,6 +83,7 @@ Future<GeminiResult> callGemini({
   required String model,
   required String apiKey,
   String? photoPath,
+  List<String> photoPaths = const [],
   required String userNote,
   int retryCount = 0,
   http.Client? client,
@@ -93,6 +94,7 @@ Future<GeminiResult> callGemini({
     model: model,
     apiKey: apiKey,
     photoPath: photoPath,
+    photoPaths: photoPaths,
     userNote: userNote,
     retryCount: retryCount,
     client: client,
@@ -107,19 +109,26 @@ Future<(Map<String, dynamic>, String)> callGeminiJson({
   required String model,
   required String apiKey,
   String? photoPath,
+  List<String> photoPaths = const [],
   required String userNote,
   int retryCount = 0,
   http.Client? client,
 }) async {
+  final effectivePhotos = photoPaths.isNotEmpty
+      ? photoPaths.where((p) => p.isNotEmpty).toList()
+      : (photoPath != null && photoPath.isNotEmpty
+            ? <String>[photoPath]
+            : const <String>[]);
+
   assert(
-    photoPath != null || userNote.isNotEmpty,
+    effectivePhotos.isNotEmpty || userNote.isNotEmpty,
     'callGemini requires at least a photo or a text description',
   );
 
   final parts = <Map<String, dynamic>>[];
 
-  if (photoPath != null) {
-    final compressed = await compressMealPhoto(photoPath);
+  for (final path in effectivePhotos) {
+    final compressed = await compressMealPhoto(path);
     final b64 = base64Encode(compressed);
     parts.add({
       'inline_data': {'mime_type': 'image/jpeg', 'data': b64},
@@ -195,6 +204,7 @@ Future<(Map<String, dynamic>, String)> callGeminiJson({
 Future<GeminiResult> estimateMeal({
   required String? apiKey,
   String? photoPath,
+  List<String> photoPaths = const [],
   required String userNote,
   int retryCount = 0,
   http.Client? client,
@@ -210,6 +220,7 @@ Future<GeminiResult> estimateMeal({
       model: model,
       apiKey: apiKey,
       photoPath: photoPath,
+      photoPaths: photoPaths,
       userNote: userNote,
       retryCount: retryCount,
       client: client,
@@ -874,13 +885,13 @@ const responseSchemaCombined = {
 const systemPromptNoCotWithScaleReasoning = '''
 PERSONA: Você é um nutricionista clínico com 15 anos de experiência em avaliação dietética por fotografia e porcionamento visual. É meticuloso com escala e calibrado contra subestimativa.
 
-TAREFA: A partir de UMA foto (+ nota opcional), estime energia e macros da refeição.
+TAREFA: A partir de UMA ou MAIS fotos da mesma refeição (ex.: ângulos diferentes como vista superior e lateral para profundidade, ou fotos separadas de ingredientes) (+ nota opcional), estime energia e macros da refeição. Quando houver múltiplas fotos, integre o contexto de todas para estimar melhor volume, altura/profundidade do recipiente e ingredientes, sem duplicar o mesmo alimento visto por ângulos diferentes.
 
-Antes de preencher qualquer valor numérico, registre seu raciocínio em "raciocinio_volumetrico": (1) verifique se há uma balança de cozinha digital visível no enquadramento com um visor legível; (2) liste os componentes visíveis do prato; (3) para cada componente, estime a massa em gramas a partir de um objeto de escala (talher, copo, mão, lata, prato) e da profundidade do recipiente, ou a partir da leitura da balança se houver; (4) anote o ajuste de calibração aplicado contra subestimativa. Escreva esse raciocínio em texto corrido, em português, de forma objetiva.
+Antes de preencher qualquer valor numérico, registre seu raciocínio em "raciocinio_volumetrico": (1) verifique se há uma balança de cozinha digital visível no enquadramento com um visor legível; (2) liste os componentes visíveis do prato; (3) para cada componente, estime a massa em gramas a partir de um objeto de escala (talher, copo, mão, lata, prato) e da profundidade do recipiente (usando todos os ângulos disponíveis), ou a partir da leitura da balança se houver; (4) anote o ajuste de calibração aplicado contra subestimativa. Escreva esse raciocínio em texto corrido, em português, de forma objetiva.
 
 Primeiro verifique se há uma balança de cozinha digital visível no enquadramento, com o prato/alimento sobre ela e o visor mostrando um valor legível em gramas ou quilogramas. Se houver e for legível, essa é a massa TOTAL real da refeição: marque "scale_reading_used" como true, "scale_reading_g" com o valor lido (convertido para gramas), e distribua esse total proporcionalmente entre os componentes pela estimativa visual relativa do volume de cada um. Se não houver balança visível ou legível, marque "scale_reading_used" como false, "scale_reading_g" como null, e estime a massa de cada componente pela escala visual normal (objeto de referência + profundidade do recipiente).
 
-Converta a massa de cada componente em energia e macros. Calibre o ponto central para cima contra subestimativa — exceto quando "scale_reading_used" for true, caso em que a massa total já é real e não deve ser inflada.
+Converta a massa de cada componente em energia ("kcal_point") e macros individuais em gramas ("protein_g", "carbohydrates_g", "fat_g"), garantindo que a soma dos componentes seja coerente com os totais da refeição. Calibre o ponto central para cima contra subestimativa — exceto quando "scale_reading_used" for true, caso em que a massa total já é real e não deve ser inflada.
 
 INCERTEZA: devolva intervalo por componente e total.
   - SEM objeto de referência confiável E SEM leitura de balança → min = ponto×0.75, max = ponto×1.45
@@ -979,6 +990,9 @@ const responseSchemaWithScaleReasoning = {
           'metodo_preparo': {'type': 'string'},
           'estimated_mass_g': {'type': 'integer'},
           'kcal_point': {'type': 'integer'},
+          'protein_g': {'type': 'integer'},
+          'carbohydrates_g': {'type': 'integer'},
+          'fat_g': {'type': 'integer'},
         },
       },
     },

@@ -92,6 +92,9 @@ List<MealComponent> fillPlanMeal(
           ..name = d.name
           ..normalizedTag = d.normalizedTag
           ..kcalPoint = d.kcalPoint
+          ..proteinPoint = d.proteinPoint
+          ..carbPoint = d.carbPoint
+          ..fatPoint = d.fatPoint
           ..grupoAlimentar = d.grupoAlimentar
           ..metodoPreparo = d.metodoPreparo
           ..estimatedMassG = d.estimatedMassG,

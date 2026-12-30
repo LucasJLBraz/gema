@@ -97,85 +97,90 @@ const MealSchema = CollectionSchema(
       name: r'photoPath',
       type: IsarType.string,
     ),
-    r'planDetailJson': PropertySchema(
+    r'photoPaths': PropertySchema(
       id: 16,
+      name: r'photoPaths',
+      type: IsarType.stringList,
+    ),
+    r'planDetailJson': PropertySchema(
+      id: 17,
       name: r'planDetailJson',
       type: IsarType.string,
     ),
     r'planFollowed': PropertySchema(
-      id: 17,
+      id: 18,
       name: r'planFollowed',
       type: IsarType.bool,
     ),
     r'planRef': PropertySchema(
-      id: 18,
+      id: 19,
       name: r'planRef',
       type: IsarType.string,
     ),
     r'planRefining': PropertySchema(
-      id: 19,
+      id: 20,
       name: r'planRefining',
       type: IsarType.bool,
     ),
     r'planSelectionJson': PropertySchema(
-      id: 20,
+      id: 21,
       name: r'planSelectionJson',
       type: IsarType.string,
     ),
     r'planSlotId': PropertySchema(
-      id: 21,
+      id: 22,
       name: r'planSlotId',
       type: IsarType.string,
     ),
     r'planVariantId': PropertySchema(
-      id: 22,
+      id: 23,
       name: r'planVariantId',
       type: IsarType.string,
     ),
     r'proteinMax': PropertySchema(
-      id: 23,
+      id: 24,
       name: r'proteinMax',
       type: IsarType.long,
     ),
     r'proteinMin': PropertySchema(
-      id: 24,
+      id: 25,
       name: r'proteinMin',
       type: IsarType.long,
     ),
     r'proteinPoint': PropertySchema(
-      id: 25,
+      id: 26,
       name: r'proteinPoint',
       type: IsarType.long,
     ),
     r'retryCount': PropertySchema(
-      id: 26,
+      id: 27,
       name: r'retryCount',
       type: IsarType.long,
     ),
     r'source': PropertySchema(
-      id: 27,
+      id: 28,
       name: r'source',
       type: IsarType.string,
       enumMap: _MealsourceEnumValueMap,
     ),
     r'status': PropertySchema(
-      id: 28,
+      id: 29,
       name: r'status',
       type: IsarType.string,
       enumMap: _MealstatusEnumValueMap,
     ),
     r'updatedAt': PropertySchema(
-      id: 29,
+      id: 30,
       name: r'updatedAt',
       type: IsarType.dateTime,
     ),
     r'userEditedKcal': PropertySchema(
-      id: 30,
+      id: 31,
       name: r'userEditedKcal',
       type: IsarType.bool,
     ),
     r'userNote': PropertySchema(
-      id: 31,
+      id: 32,
       name: r'userNote',
       type: IsarType.string,
     )
@@ -246,6 +251,13 @@ int _mealEstimateSize(
       bytesCount += 3 + value.length * 3;
     }
   }
+  bytesCount += 3 + object.photoPaths.length * 3;
+  {
+    for (var i = 0; i < object.photoPaths.length; i++) {
+      final value = object.photoPaths[i];
+      bytesCount += value.length * 3;
+    }
+  }
   {
     final value = object.planDetailJson;
     if (value != null) {
@@ -304,22 +316,23 @@ void _mealSerialize(
   writer.writeLong(offsets[13], object.kcalPoint);
   writer.writeDateTime(offsets[14], object.photoDeletedAt);
   writer.writeString(offsets[15], object.photoPath);
-  writer.writeString(offsets[16], object.planDetailJson);
-  writer.writeBool(offsets[17], object.planFollowed);
-  writer.writeString(offsets[18], object.planRef);
-  writer.writeBool(offsets[19], object.planRefining);
-  writer.writeString(offsets[20], object.planSelectionJson);
-  writer.writeString(offsets[21], object.planSlotId);
-  writer.writeString(offsets[22], object.planVariantId);
-  writer.writeLong(offsets[23], object.proteinMax);
-  writer.writeLong(offsets[24], object.proteinMin);
-  writer.writeLong(offsets[25], object.proteinPoint);
-  writer.writeLong(offsets[26], object.retryCount);
-  writer.writeString(offsets[27], object.source.name);
-  writer.writeString(offsets[28], object.status.name);
-  writer.writeDateTime(offsets[29], object.updatedAt);
-  writer.writeBool(offsets[30], object.userEditedKcal);
-  writer.writeString(offsets[31], object.userNote);
+  writer.writeStringList(offsets[16], object.photoPaths);
+  writer.writeString(offsets[17], object.planDetailJson);
+  writer.writeBool(offsets[18], object.planFollowed);
+  writer.writeString(offsets[19], object.planRef);
+  writer.writeBool(offsets[20], object.planRefining);
+  writer.writeString(offsets[21], object.planSelectionJson);
+  writer.writeString(offsets[22], object.planSlotId);
+  writer.writeString(offsets[23], object.planVariantId);
+  writer.writeLong(offsets[24], object.proteinMax);
+  writer.writeLong(offsets[25], object.proteinMin);
+  writer.writeLong(offsets[26], object.proteinPoint);
+  writer.writeLong(offsets[27], object.retryCount);
+  writer.writeString(offsets[28], object.source.name);
+  writer.writeString(offsets[29], object.status.name);
+  writer.writeDateTime(offsets[30], object.updatedAt);
+  writer.writeBool(offsets[31], object.userEditedKcal);
+  writer.writeString(offsets[32], object.userNote);
 }
 
 Meal _mealDeserialize(
@@ -346,26 +359,27 @@ Meal _mealDeserialize(
   object.kcalPoint = reader.readLong(offsets[13]);
   object.photoDeletedAt = reader.readDateTimeOrNull(offsets[14]);
   object.photoPath = reader.readStringOrNull(offsets[15]);
-  object.planDetailJson = reader.readStringOrNull(offsets[16]);
-  object.planFollowed = reader.readBoolOrNull(offsets[17]);
-  object.planRef = reader.readStringOrNull(offsets[18]);
-  object.planRefining = reader.readBoolOrNull(offsets[19]);
-  object.planSelectionJson = reader.readStringOrNull(offsets[20]);
-  object.planSlotId = reader.readStringOrNull(offsets[21]);
-  object.planVariantId = reader.readStringOrNull(offsets[22]);
-  object.proteinMax = reader.readLong(offsets[23]);
-  object.proteinMin = reader.readLong(offsets[24]);
-  object.proteinPoint = reader.readLong(offsets[25]);
-  object.retryCount = reader.readLong(offsets[26]);
+  object.photoPaths = reader.readStringList(offsets[16]) ?? [];
+  object.planDetailJson = reader.readStringOrNull(offsets[17]);
+  object.planFollowed = reader.readBoolOrNull(offsets[18]);
+  object.planRef = reader.readStringOrNull(offsets[19]);
+  object.planRefining = reader.readBoolOrNull(offsets[20]);
+  object.planSelectionJson = reader.readStringOrNull(offsets[21]);
+  object.planSlotId = reader.readStringOrNull(offsets[22]);
+  object.planVariantId = reader.readStringOrNull(offsets[23]);
+  object.proteinMax = reader.readLong(offsets[24]);
+  object.proteinMin = reader.readLong(offsets[25]);
+  object.proteinPoint = reader.readLong(offsets[26]);
+  object.retryCount = reader.readLong(offsets[27]);
   object.source =
-      _MealsourceValueEnumMap[reader.readStringOrNull(offsets[27])] ??
+      _MealsourceValueEnumMap[reader.readStringOrNull(offsets[28])] ??
           MealSource.aiPhoto;
   object.status =
-      _MealstatusValueEnumMap[reader.readStringOrNull(offsets[28])] ??
+      _MealstatusValueEnumMap[reader.readStringOrNull(offsets[29])] ??
           MealStatus.provisional;
-  object.updatedAt = reader.readDateTime(offsets[29]);
-  object.userEditedKcal = reader.readBool(offsets[30]);
-  object.userNote = reader.readString(offsets[31]);
+  object.updatedAt = reader.readDateTime(offsets[30]);
+  object.userEditedKcal = reader.readBool(offsets[31]);
+  object.userNote = reader.readString(offsets[32]);
   return object;
 }
 
@@ -409,21 +423,21 @@ P _mealDeserializeProp<P>(
     case 15:
       return (reader.readStringOrNull(offset)) as P;
     case 16:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readStringList(offset) ?? []) as P;
     case 17:
-      return (reader.readBoolOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 18:
-      return (reader.readStringOrNull(offset)) as P;
-    case 19:
       return (reader.readBoolOrNull(offset)) as P;
-    case 20:
+    case 19:
       return (reader.readStringOrNull(offset)) as P;
+    case 20:
+      return (reader.readBoolOrNull(offset)) as P;
     case 21:
       return (reader.readStringOrNull(offset)) as P;
     case 22:
       return (reader.readStringOrNull(offset)) as P;
     case 23:
-      return (reader.readLong(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 24:
       return (reader.readLong(offset)) as P;
     case 25:
@@ -431,16 +445,18 @@ P _mealDeserializeProp<P>(
     case 26:
       return (reader.readLong(offset)) as P;
     case 27:
+      return (reader.readLong(offset)) as P;
+    case 28:
       return (_MealsourceValueEnumMap[reader.readStringOrNull(offset)] ??
           MealSource.aiPhoto) as P;
-    case 28:
+    case 29:
       return (_MealstatusValueEnumMap[reader.readStringOrNull(offset)] ??
           MealStatus.provisional) as P;
-    case 29:
-      return (reader.readDateTime(offset)) as P;
     case 30:
-      return (reader.readBool(offset)) as P;
+      return (reader.readDateTime(offset)) as P;
     case 31:
+      return (reader.readBool(offset)) as P;
+    case 32:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1938,6 +1954,221 @@ extension MealQueryFilter on QueryBuilder<Meal, Meal, QFilterCondition> {
         property: r'photoPath',
         value: '',
       ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'photoPaths',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'photoPaths',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'photoPaths',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'photoPaths',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'photoPaths',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'photoPaths',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementContains(
+      String value,
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'photoPaths',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementMatches(
+      String pattern,
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'photoPaths',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsElementIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'photoPaths',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition>
+      photoPathsElementIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'photoPaths',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsLengthEqualTo(
+      int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'photoPaths',
+        length,
+        true,
+        length,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'photoPaths',
+        0,
+        true,
+        0,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'photoPaths',
+        0,
+        false,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsLengthLessThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'photoPaths',
+        0,
+        true,
+        length,
+        include,
+      );
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsLengthGreaterThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'photoPaths',
+        length,
+        include,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<Meal, Meal, QAfterFilterCondition> photoPathsLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'photoPaths',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
     });
   }
 
@@ -4325,6 +4556,12 @@ extension MealQueryWhereDistinct on QueryBuilder<Meal, Meal, QDistinct> {
     });
   }
 
+  QueryBuilder<Meal, Meal, QDistinct> distinctByPhotoPaths() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'photoPaths');
+    });
+  }
+
   QueryBuilder<Meal, Meal, QDistinct> distinctByPlanDetailJson(
       {bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
@@ -4536,6 +4773,12 @@ extension MealQueryProperty on QueryBuilder<Meal, Meal, QQueryProperty> {
     });
   }
 
+  QueryBuilder<Meal, List<String>, QQueryOperations> photoPathsProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'photoPaths');
+    });
+  }
+
   QueryBuilder<Meal, String?, QQueryOperations> planDetailJsonProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'planDetailJson');
@@ -4644,35 +4887,50 @@ const MealComponentSchema = CollectionSchema(
   name: r'MealComponent',
   id: -7095548932312453350,
   properties: {
-    r'estimatedMassG': PropertySchema(
+    r'carbPoint': PropertySchema(
       id: 0,
+      name: r'carbPoint',
+      type: IsarType.long,
+    ),
+    r'estimatedMassG': PropertySchema(
+      id: 1,
       name: r'estimatedMassG',
       type: IsarType.long,
     ),
+    r'fatPoint': PropertySchema(
+      id: 2,
+      name: r'fatPoint',
+      type: IsarType.long,
+    ),
     r'grupoAlimentar': PropertySchema(
-      id: 1,
+      id: 3,
       name: r'grupoAlimentar',
       type: IsarType.string,
     ),
     r'kcalPoint': PropertySchema(
-      id: 2,
+      id: 4,
       name: r'kcalPoint',
       type: IsarType.long,
     ),
     r'metodoPreparo': PropertySchema(
-      id: 3,
+      id: 5,
       name: r'metodoPreparo',
       type: IsarType.string,
     ),
     r'name': PropertySchema(
-      id: 4,
+      id: 6,
       name: r'name',
       type: IsarType.string,
     ),
     r'normalizedTag': PropertySchema(
-      id: 5,
+      id: 7,
       name: r'normalizedTag',
       type: IsarType.string,
+    ),
+    r'proteinPoint': PropertySchema(
+      id: 8,
+      name: r'proteinPoint',
+      type: IsarType.long,
     )
   },
   estimateSize: _mealComponentEstimateSize,
@@ -4715,12 +4973,15 @@ void _mealComponentSerialize(
   List<int> offsets,
   Map<Type, List<int>> allOffsets,
 ) {
-  writer.writeLong(offsets[0], object.estimatedMassG);
-  writer.writeString(offsets[1], object.grupoAlimentar);
-  writer.writeLong(offsets[2], object.kcalPoint);
-  writer.writeString(offsets[3], object.metodoPreparo);
-  writer.writeString(offsets[4], object.name);
-  writer.writeString(offsets[5], object.normalizedTag);
+  writer.writeLong(offsets[0], object.carbPoint);
+  writer.writeLong(offsets[1], object.estimatedMassG);
+  writer.writeLong(offsets[2], object.fatPoint);
+  writer.writeString(offsets[3], object.grupoAlimentar);
+  writer.writeLong(offsets[4], object.kcalPoint);
+  writer.writeString(offsets[5], object.metodoPreparo);
+  writer.writeString(offsets[6], object.name);
+  writer.writeString(offsets[7], object.normalizedTag);
+  writer.writeLong(offsets[8], object.proteinPoint);
 }
 
 MealComponent _mealComponentDeserialize(
@@ -4730,13 +4991,16 @@ MealComponent _mealComponentDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = MealComponent();
-  object.estimatedMassG = reader.readLongOrNull(offsets[0]);
-  object.grupoAlimentar = reader.readString(offsets[1]);
+  object.carbPoint = reader.readLongOrNull(offsets[0]);
+  object.estimatedMassG = reader.readLongOrNull(offsets[1]);
+  object.fatPoint = reader.readLongOrNull(offsets[2]);
+  object.grupoAlimentar = reader.readString(offsets[3]);
   object.id = id;
-  object.kcalPoint = reader.readLong(offsets[2]);
-  object.metodoPreparo = reader.readString(offsets[3]);
-  object.name = reader.readString(offsets[4]);
-  object.normalizedTag = reader.readString(offsets[5]);
+  object.kcalPoint = reader.readLong(offsets[4]);
+  object.metodoPreparo = reader.readString(offsets[5]);
+  object.name = reader.readString(offsets[6]);
+  object.normalizedTag = reader.readString(offsets[7]);
+  object.proteinPoint = reader.readLongOrNull(offsets[8]);
   return object;
 }
 
@@ -4750,15 +5014,21 @@ P _mealComponentDeserializeProp<P>(
     case 0:
       return (reader.readLongOrNull(offset)) as P;
     case 1:
-      return (reader.readString(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 2:
-      return (reader.readLong(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 3:
       return (reader.readString(offset)) as P;
     case 4:
-      return (reader.readString(offset)) as P;
+      return (reader.readLong(offset)) as P;
     case 5:
       return (reader.readString(offset)) as P;
+    case 6:
+      return (reader.readString(offset)) as P;
+    case 7:
+      return (reader.readString(offset)) as P;
+    case 8:
+      return (reader.readLongOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
@@ -4862,6 +5132,80 @@ extension MealComponentQueryWhere
 extension MealComponentQueryFilter
     on QueryBuilder<MealComponent, MealComponent, QFilterCondition> {
   QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      carbPointIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'carbPoint',
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      carbPointIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'carbPoint',
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      carbPointEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'carbPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      carbPointGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'carbPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      carbPointLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'carbPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      carbPointBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'carbPoint',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
       estimatedMassGIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(const FilterCondition.isNull(
@@ -4927,6 +5271,80 @@ extension MealComponentQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.between(
         property: r'estimatedMassG',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      fatPointIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'fatPoint',
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      fatPointIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'fatPoint',
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      fatPointEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'fatPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      fatPointGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'fatPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      fatPointLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'fatPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      fatPointBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'fatPoint',
         lower: lower,
         includeLower: includeLower,
         upper: upper,
@@ -5587,6 +6005,80 @@ extension MealComponentQueryFilter
       ));
     });
   }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      proteinPointIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'proteinPoint',
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      proteinPointIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'proteinPoint',
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      proteinPointEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'proteinPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      proteinPointGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'proteinPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      proteinPointLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'proteinPoint',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterFilterCondition>
+      proteinPointBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'proteinPoint',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
 }
 
 extension MealComponentQueryObject
@@ -5611,6 +6103,19 @@ extension MealComponentQueryLinks
 
 extension MealComponentQuerySortBy
     on QueryBuilder<MealComponent, MealComponent, QSortBy> {
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy> sortByCarbPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carbPoint', Sort.asc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      sortByCarbPointDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carbPoint', Sort.desc);
+    });
+  }
+
   QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
       sortByEstimatedMassG() {
     return QueryBuilder.apply(this, (query) {
@@ -5622,6 +6127,19 @@ extension MealComponentQuerySortBy
       sortByEstimatedMassGDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'estimatedMassG', Sort.desc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy> sortByFatPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'fatPoint', Sort.asc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      sortByFatPointDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'fatPoint', Sort.desc);
     });
   }
 
@@ -5691,10 +6209,37 @@ extension MealComponentQuerySortBy
       return query.addSortBy(r'normalizedTag', Sort.desc);
     });
   }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      sortByProteinPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'proteinPoint', Sort.asc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      sortByProteinPointDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'proteinPoint', Sort.desc);
+    });
+  }
 }
 
 extension MealComponentQuerySortThenBy
     on QueryBuilder<MealComponent, MealComponent, QSortThenBy> {
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy> thenByCarbPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carbPoint', Sort.asc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      thenByCarbPointDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'carbPoint', Sort.desc);
+    });
+  }
+
   QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
       thenByEstimatedMassG() {
     return QueryBuilder.apply(this, (query) {
@@ -5706,6 +6251,19 @@ extension MealComponentQuerySortThenBy
       thenByEstimatedMassGDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'estimatedMassG', Sort.desc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy> thenByFatPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'fatPoint', Sort.asc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      thenByFatPointDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'fatPoint', Sort.desc);
     });
   }
 
@@ -5787,14 +6345,40 @@ extension MealComponentQuerySortThenBy
       return query.addSortBy(r'normalizedTag', Sort.desc);
     });
   }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      thenByProteinPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'proteinPoint', Sort.asc);
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QAfterSortBy>
+      thenByProteinPointDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'proteinPoint', Sort.desc);
+    });
+  }
 }
 
 extension MealComponentQueryWhereDistinct
     on QueryBuilder<MealComponent, MealComponent, QDistinct> {
+  QueryBuilder<MealComponent, MealComponent, QDistinct> distinctByCarbPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'carbPoint');
+    });
+  }
+
   QueryBuilder<MealComponent, MealComponent, QDistinct>
       distinctByEstimatedMassG() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'estimatedMassG');
+    });
+  }
+
+  QueryBuilder<MealComponent, MealComponent, QDistinct> distinctByFatPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'fatPoint');
     });
   }
 
@@ -5834,6 +6418,13 @@ extension MealComponentQueryWhereDistinct
           caseSensitive: caseSensitive);
     });
   }
+
+  QueryBuilder<MealComponent, MealComponent, QDistinct>
+      distinctByProteinPoint() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'proteinPoint');
+    });
+  }
 }
 
 extension MealComponentQueryProperty
@@ -5844,9 +6435,21 @@ extension MealComponentQueryProperty
     });
   }
 
+  QueryBuilder<MealComponent, int?, QQueryOperations> carbPointProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'carbPoint');
+    });
+  }
+
   QueryBuilder<MealComponent, int?, QQueryOperations> estimatedMassGProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'estimatedMassG');
+    });
+  }
+
+  QueryBuilder<MealComponent, int?, QQueryOperations> fatPointProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'fatPoint');
     });
   }
 
@@ -5880,6 +6483,12 @@ extension MealComponentQueryProperty
       normalizedTagProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'normalizedTag');
+    });
+  }
+
+  QueryBuilder<MealComponent, int?, QQueryOperations> proteinPointProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'proteinPoint');
     });
   }
 }

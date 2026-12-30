@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gema/core/gemini/gemini_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 
 void main() {
   group('systemPromptGrounded', () {
@@ -213,6 +215,21 @@ void main() {
           .toSet();
       expect(reasoningKeysMinusNew, scaleProps.keys.toSet());
     });
+
+    test(
+      'includes per-component macro fields (protein_g, carbohydrates_g, fat_g)',
+      () {
+        final compProps =
+            ((responseSchemaWithScaleReasoning['properties']
+                        as Map<String, dynamic>)['components']
+                    as Map<String, dynamic>)['items']
+                as Map<String, dynamic>;
+        final props = compProps['properties'] as Map<String, dynamic>;
+        expect(props.containsKey('protein_g'), isTrue);
+        expect(props.containsKey('carbohydrates_g'), isTrue);
+        expect(props.containsKey('fat_g'), isTrue);
+      },
+    );
   });
 
   group('production cutover', () {
@@ -375,6 +392,59 @@ void main() {
           ),
         );
         expect(calls, 1);
+      },
+    );
+
+    test(
+      'sends all photos as separate inline_data parts when photoPaths has multiple images',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('gema_multi_');
+        addTearDown(() async {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        });
+        final imgA = img.Image(width: 16, height: 16);
+        final imgB = img.Image(width: 16, height: 16);
+        final pathA = '${tempDir.path}/top.jpg';
+        final pathB = '${tempDir.path}/side.jpg';
+        await File(pathA).writeAsBytes(img.encodeJpg(imgA));
+        await File(pathB).writeAsBytes(img.encodeJpg(imgB));
+
+        late Map<String, dynamic> sentBody;
+        final client = MockClient((request) async {
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response.bytes(
+            utf8.encode(fakeSuccessBody()),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        });
+
+        await estimateMeal(
+          apiKey: 'AQ.test',
+          photoPaths: [pathA, pathB],
+          userNote: 'foto superior e lateral',
+          client: client,
+        );
+
+        final parts =
+            ((sentBody['contents'] as List).first
+                    as Map<String, dynamic>)['parts']
+                as List;
+        final imageParts = parts
+            .where(
+              (p) => (p as Map<String, dynamic>).containsKey('inline_data'),
+            )
+            .toList();
+        final textParts = parts
+            .where((p) => (p as Map<String, dynamic>).containsKey('text'))
+            .toList();
+
+        expect(imageParts, hasLength(2));
+        expect(textParts, hasLength(1));
+        expect(
+          (textParts.first as Map<String, dynamic>)['text'],
+          'foto superior e lateral',
+        );
       },
     );
   });

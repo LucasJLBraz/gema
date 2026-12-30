@@ -42,6 +42,9 @@ class PlanComponentDraft {
     required this.name,
     required this.normalizedTag,
     required this.kcalPoint,
+    this.proteinPoint,
+    this.carbPoint,
+    this.fatPoint,
     required this.grupoAlimentar,
     required this.metodoPreparo,
     required this.estimatedMassG,
@@ -50,6 +53,9 @@ class PlanComponentDraft {
   final String name;
   final String normalizedTag;
   final int kcalPoint;
+  final int? proteinPoint;
+  final int? carbPoint;
+  final int? fatPoint;
   final String grupoAlimentar;
   final String metodoPreparo;
   final int? estimatedMassG;
@@ -353,7 +359,7 @@ bool canJudgeAsPlanSlot(Meal meal) =>
     meal.status != MealStatus.queued &&
     meal.status != MealStatus.processing &&
     (meal.source == MealSource.aiPhoto || meal.source == MealSource.plan) &&
-    (meal.photoPath != null ||
+    (meal.allPhotoPaths.isNotEmpty ||
         (meal.source == MealSource.aiPhoto && meal.userNote.isNotEmpty));
 
 /// Decodes `Meal.planSelectionJson`, returning an empty map when malformed.
@@ -418,11 +424,15 @@ List<PlanComponentDraft> buildPlanComponentDrafts({
         final food = plan.foods[item.foodId];
         if (food == null) continue;
         final grams = item.grams * factor;
+        final macroScale = grams / 100.0;
         drafts.add(
           PlanComponentDraft(
             name: food.name,
             normalizedTag: normalizeText(food.name),
-            kcalPoint: (grams * food.per100g.kcal / 100.0).round(),
+            kcalPoint: (food.per100g.kcal * macroScale).round(),
+            proteinPoint: (food.per100g.proteinG * macroScale).round(),
+            carbPoint: (food.per100g.carbG * macroScale).round(),
+            fatPoint: (food.per100g.fatG * macroScale).round(),
             grupoAlimentar: food.foodGroup,
             metodoPreparo: food.prep,
             estimatedMassG: grams.round(),
@@ -438,6 +448,9 @@ List<PlanComponentDraft> buildPlanComponentDrafts({
         name: extra.name,
         normalizedTag: normalizeText(extra.name),
         kcalPoint: extra.kcalPoint,
+        proteinPoint: extra.protein.round(),
+        carbPoint: extra.carb.round(),
+        fatPoint: extra.fat.round(),
         grupoAlimentar: extra.foodGroup,
         metodoPreparo: extra.prep,
         estimatedMassG: extra.grams?.round(),
